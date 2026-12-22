@@ -307,6 +307,7 @@
     const qrcodeSource = document.getElementById("qrcode-source");
 
     let isFrozen = true;
+    let isGeneratingQr = false;
     window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
@@ -458,6 +459,7 @@
     });
 
     function renderQrWithFallbackLevels(cipherText) {
+      if (typeof QRCode !== "function") return null;
       const levels = [QRCode.CorrectLevel.H, QRCode.CorrectLevel.M, QRCode.CorrectLevel.L];
       const names = ["H", "M", "L"];
       for (let i = 0; i < levels.length; i++) {
@@ -498,38 +500,67 @@
     }
 
     generateBtn.addEventListener("click", async () => {
+      if (isGeneratingQr) return;
+      isGeneratingQr = true;
+      const prevBtnText = generateBtn.textContent;
+      generateBtn.disabled = true;
+      generateBtn.textContent = "جاري التوليد...";
       hideError();
-      if (!window.__wadiaaGeneratorAuth.ready || window.__wadiaaGeneratorAuth.email !== AUTHORIZED_GENERATOR_EMAIL) {
-        return showError("يجب تسجيل الدخول بكلمة سر الحساب المعتمد أولاً.");
+
+      try {
+        if (!window.__wadiaaGeneratorAuth.ready || window.__wadiaaGeneratorAuth.email !== AUTHORIZED_GENERATOR_EMAIL) {
+          return showError("يجب تسجيل الدخول بكلمة سر الحساب المعتمد أولاً.");
+        }
+
+        if (typeof QRCode !== "function") {
+          return showError("تعذر تحميل مكتبة توليد QRCode. تحقق من الاتصال بالإنترنت وأعد تحميل الصفحة.");
+        }
+
+        const finalUrl = convertDriveUrl(driveInput.value);
+        if (!finalUrl) return showError("يرجى إدخال رابط Google Drive أو أي رابط آخر أولاً.");
+
+        const schoolNum = cleanDigits(schoolInput.value);
+        const pin = cleanDigits(pinInput.value);
+        const refLabel = cleanDigits(labelInput.value);
+        labelInput.value = refLabel;
+
+        if (!schoolNum) {
+          return showError("يجب إدخال رقم المدرسة أولاً (افتح التجميد لإدخاله).");
+        }
+
+        let sourceMeta = {
+          email: AUTHORIZED_GENERATOR_EMAIL,
+          uid: window.__wadiaaGeneratorAuth.uid || ""
+        };
+
+        if (typeof window.verifyGeneratorSourceFromFirestore === "function") {
+          try {
+            const sourceCheck = await window.verifyGeneratorSourceFromFirestore(AUTHORIZED_GENERATOR_EMAIL);
+            if (!sourceCheck.ok) {
+              return showError(sourceCheck.reason || "فشل التحقق من المصدر المعتمد في Firestore.");
+            }
+            sourceMeta = {
+              email: sourceCheck.authorizedEmail || AUTHORIZED_GENERATOR_EMAIL,
+              uid: sourceCheck.generatorUid || sourceMeta.uid
+            };
+          } catch (_) {
+            return showError("تعذر التحقق من المصدر المعتمد في Firestore حالياً.");
+          }
+        }
+
+        const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, sourceMeta);
+        if (built.error) return showError(built.error);
+
+        const usedLevel = renderQrWithFallbackLevels(built.cipher);
+        if (!usedLevel) return showError("تعذر توليد رمز QR لأن البيانات المشفرة تجاوزت السعة القصوى.");
+
+        genSuccessNote.textContent = `✓ ${built.modeLabel} (مستوى ${usedLevel})`;
+        renderFinalCanvas(refLabel);
+      } finally {
+        isGeneratingQr = false;
+        generateBtn.textContent = prevBtnText;
+        generateBtn.disabled = !window.__wadiaaGeneratorAuth.ready;
       }
-
-      const sourceCheck = typeof window.verifyGeneratorSourceFromFirestore === "function"
-        ? await window.verifyGeneratorSourceFromFirestore()
-        : { ok: false, reason: "تعذر الوصول إلى دالة التحقق من Firestore." };
-
-      if (!sourceCheck.ok) {
-        return showError(sourceCheck.reason || "فشل التحقق من المصدر المعتمد في Firestore.");
-      }
-
-      const finalUrl = convertDriveUrl(driveInput.value);
-      if (!finalUrl) return showError("يرجى إدخال رابط Google Drive أو أي رابط آخر أولاً.");
-
-      const schoolNum = cleanDigits(schoolInput.value);
-      const pin = cleanDigits(pinInput.value);
-      const refLabel = cleanDigits(labelInput.value);
-      labelInput.value = refLabel;
-
-      const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, {
-        email: sourceCheck.authorizedEmail,
-        uid: sourceCheck.generatorUid || window.__wadiaaGeneratorAuth.uid
-      });
-      if (built.error) return showError(built.error);
-
-      const usedLevel = renderQrWithFallbackLevels(built.cipher);
-      if (!usedLevel) return showError("تعذر توليد رمز QR لأن البيانات المشفرة تجاوزت السعة القصوى.");
-
-      genSuccessNote.textContent = `✓ ${built.modeLabel} (مستوى ${usedLevel})`;
-      setTimeout(() => renderFinalCanvas(refLabel), 70);
     });
 
     downloadBtn.addEventListener("click", () => {
@@ -694,7 +725,7 @@
             uid: user.uid,
             verifiedSource: check.ok
           };
-          generateBtn.disabled = !check.ok;
+          generateBtn.disabled = false;
           if (!check.ok) showError(check.reason);
         } catch (_) {
           window.__wadiaaGeneratorAuth = { ready: true, email: REQUIRED_EMAIL, uid: user.uid, verifiedSource: false };
