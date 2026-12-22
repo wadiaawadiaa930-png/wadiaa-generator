@@ -88,7 +88,7 @@
 
     <!-- بوابة مصادقة المولد (Firebase Auth) -->
     <section id="auth-panel" class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/80" style="border-color: var(--border);">
-      <div class="flex items-center justify-between gap-2">
+      <div id="auth-top-info" class="flex items-center justify-between gap-2 border-b pb-2" style="border-color: var(--border);">
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
           غير مسجل الدخول
         </span>
@@ -136,69 +136,26 @@
             class="w-full py-2 px-3 rounded-xl border bg-white text-xs font-extrabold cursor-pointer transition hover:bg-slate-100"
             style="border-color: var(--border); color: var(--navy);"
           >
-            إرسال رابط استعادة كلمة السر إلى البريد المعتمد
+            إرسال رابط تغيير / استعادة كلمة السر عبر Firebase
           </button>
         </div>
       </form>
 
-      <div id="auth-session-bar" class="hidden space-y-2.5 pt-1">
-        <div class="flex items-center justify-between gap-2">
-          <span id="auth-session-info" class="text-xs font-bold text-emerald-800">✓ تم التحقق من المصدر</span>
-          <div class="flex items-center gap-1.5">
-            <button
-              id="toggle-change-pass-btn"
-              type="button"
-              class="text-xs font-extrabold px-2.5 py-1.5 rounded-lg border bg-white text-[#0c3559] hover:bg-slate-100 cursor-pointer"
-              style="border-color: var(--border);"
-            >
-              تغيير كلمة السر مباشرة
-            </button>
-            <button
-              id="auth-logout-btn"
-              type="button"
-              class="text-xs font-extrabold px-3 py-1.5 rounded-lg border bg-white text-rose-700 hover:bg-rose-50 cursor-pointer"
-              style="border-color: #fecdd3;"
-            >
-              خروج
-            </button>
-          </div>
-        </div>
-
-        <form id="change-password-form" class="hidden space-y-2 rounded-xl border bg-white p-3" style="border-color: var(--border);">
-          <div class="space-y-1">
-            <label for="current-password-input" class="block text-[11px] font-extrabold" style="color: var(--navy);">كلمة السر الحالية</label>
-            <input
-              id="current-password-input"
-              type="password"
-              required
-              autocomplete="current-password"
-              class="w-full px-3 py-2 text-xs rounded-lg border outline-none bg-slate-50 focus:bg-white"
-              style="border-color: var(--border);"
-            />
-          </div>
-          <div class="space-y-1">
-            <label for="new-password-input" class="block text-[11px] font-extrabold" style="color: var(--navy);">كلمة السر الجديدة (6 أحرف على الأقل)</label>
-            <input
-              id="new-password-input"
-              type="password"
-              required
-              minlength="6"
-              autocomplete="new-password"
-              class="w-full px-3 py-2 text-xs rounded-lg border outline-none bg-slate-50 focus:bg-white"
-              style="border-color: var(--border);"
-            />
-          </div>
+      <!-- يظهر فقط بعد تسجيل الدخول: نقطة خضراء + تسجيل خروج -->
+      <div id="auth-session-bar" class="hidden">
+        <div class="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2.5 rounded-xl">
           <div class="flex items-center gap-2">
-            <button
-              id="save-new-password-btn"
-              type="submit"
-              class="flex-1 py-2 px-3 rounded-lg text-white font-bold text-xs cursor-pointer"
-              style="background-color: var(--teal);"
-            >
-              حفظ كلمة السر الجديدة
-            </button>
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20" aria-hidden="true"></span>
+            <span class="text-xs font-extrabold text-emerald-900">مفعل</span>
           </div>
-        </form>
+          <button
+            id="auth-logout-btn"
+            type="button"
+            class="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow-sm"
+          >
+            تسجيل خروج
+          </button>
+        </div>
       </div>
 
       <p id="auth-msg" class="hidden text-xs font-bold text-center rounded-lg px-2.5 py-2"></p>
@@ -255,7 +212,7 @@
         </div>
 
         <p id="lock-hint" class="text-[11px] font-bold" style="color: var(--muted);">
-          يُضمّن الرمز بصمة <span dir="ltr">wadiaawadiaa930@gmail.com</span> داخل طبقتي المدير والمعلم بعد التحقق من Firebase.
+          يُضمّن الرمز بصمة المصدر المعتمد في Firebase داخل طبقتي المدير والمعلم.
         </p>
       </div>
 
@@ -350,7 +307,7 @@
     const qrcodeSource = document.getElementById("qrcode-source");
 
     let isFrozen = true;
-    window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
+    window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
 
@@ -540,11 +497,20 @@
       genResult.classList.remove("hidden");
     }
 
-    generateBtn.addEventListener("click", () => {
+    generateBtn.addEventListener("click", async () => {
       hideError();
       if (!window.__wadiaaGeneratorAuth.ready || window.__wadiaaGeneratorAuth.email !== AUTHORIZED_GENERATOR_EMAIL) {
         return showError("يجب تسجيل الدخول بكلمة سر الحساب المعتمد أولاً.");
       }
+
+      const sourceCheck = typeof window.verifyGeneratorSourceFromFirestore === "function"
+        ? await window.verifyGeneratorSourceFromFirestore()
+        : { ok: false, reason: "تعذر الوصول إلى دالة التحقق من Firestore." };
+
+      if (!sourceCheck.ok) {
+        return showError(sourceCheck.reason || "فشل التحقق من المصدر المعتمد في Firestore.");
+      }
+
       const finalUrl = convertDriveUrl(driveInput.value);
       if (!finalUrl) return showError("يرجى إدخال رابط Google Drive أو أي رابط آخر أولاً.");
 
@@ -553,7 +519,10 @@
       const refLabel = cleanDigits(labelInput.value);
       labelInput.value = refLabel;
 
-      const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, window.__wadiaaGeneratorAuth);
+      const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, {
+        email: sourceCheck.authorizedEmail,
+        uid: sourceCheck.generatorUid || window.__wadiaaGeneratorAuth.uid
+      });
       if (built.error) return showError(built.error);
 
       const usedLevel = renderQrWithFallbackLevels(built.cipher);
@@ -587,9 +556,6 @@
       getAuth,
       signInWithEmailAndPassword,
       sendPasswordResetEmail,
-      reauthenticateWithCredential,
-      EmailAuthProvider,
-      updatePassword,
       signOut,
       onAuthStateChanged,
       setPersistence,
@@ -598,6 +564,7 @@
     import {
       getFirestore,
       doc,
+      getDoc,
       setDoc,
       serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
@@ -618,17 +585,12 @@
     const db = getFirestore(app);
     try { await setPersistence(auth, browserLocalPersistence); } catch (_) {}
 
-    const authBadge = document.getElementById("auth-badge");
+    const authTopInfo = document.getElementById("auth-top-info");
     const authForm = document.getElementById("auth-login-form");
     const authPassword = document.getElementById("auth-password");
     const authSubmitBtn = document.getElementById("auth-submit-btn");
     const authResetBtn = document.getElementById("auth-reset-btn");
     const authSessionBar = document.getElementById("auth-session-bar");
-    const toggleChangePassBtn = document.getElementById("toggle-change-pass-btn");
-    const changePassForm = document.getElementById("change-password-form");
-    const currentPassInput = document.getElementById("current-password-input");
-    const newPassInput = document.getElementById("new-password-input");
-    const saveNewPassBtn = document.getElementById("save-new-password-btn");
     const authLogoutBtn = document.getElementById("auth-logout-btn");
     const authMsg = document.getElementById("auth-msg");
     const generateBtn = document.getElementById("generate-btn");
@@ -637,7 +599,33 @@
       authMsg.textContent = text;
       authMsg.className = "text-xs font-bold text-center rounded-lg px-2.5 py-2 " +
         (isError ? "bg-rose-50 text-rose-800 border border-rose-300" : "bg-emerald-50 text-emerald-800 border border-emerald-300");
+      authMsg.classList.remove("hidden");
     }
+
+    function hideAuthMessage() {
+      authMsg.classList.add("hidden");
+      authMsg.textContent = "";
+    }
+
+    // دالة التحقق المركزية الموحدة من Firestore (يمكن نقلها أيضاً إلى تطبيقي المدير والمعلم)
+    async function verifyGeneratorSourceFromFirestore(expectedEmail = REQUIRED_EMAIL) {
+      const snap = await getDoc(doc(db, "config", "generator_source"));
+      if (!snap.exists()) {
+        return { ok: false, reason: "مستند المصدر المعتمد غير موجود في Firestore." };
+      }
+      const data = snap.data() || {};
+      const authorizedEmail = String(data.authorizedEmail || "").trim().toLowerCase();
+      if (!data.verified || authorizedEmail !== String(expectedEmail).trim().toLowerCase()) {
+        return { ok: false, reason: "البريد المعتمد في Firestore لا يطابق المصدر المطلوب." };
+      }
+      return {
+        ok: true,
+        authorizedEmail,
+        generatorUid: data.generatorUid || "",
+        verified: true
+      };
+    }
+    window.verifyGeneratorSourceFromFirestore = verifyGeneratorSourceFromFirestore;
 
     async function syncGeneratorSourceConfig(user) {
       await setDoc(doc(db, "config", "generator_source"), {
@@ -655,54 +643,15 @@
       }, { merge: true });
     }
 
-    async function sendAuthorizedResetEmail() {
-      await sendPasswordResetEmail(auth, REQUIRED_EMAIL);
-      showAuthMessage("تم إرسال رابط استعادة كلمة السر إلى البريد المعتمد فقط.", false);
-    }
-
     authResetBtn.addEventListener("click", async () => {
       authResetBtn.disabled = true;
       try {
-        await sendAuthorizedResetEmail();
+        await sendPasswordResetEmail(auth, REQUIRED_EMAIL);
+        showAuthMessage("تم إرسال رابط تغيير كلمة السر من Firebase إلى البريد المعتمد.", false);
       } catch (err) {
         showAuthMessage("تعذر إرسال الرابط: " + (err.code || err.message), true);
       } finally {
         authResetBtn.disabled = false;
-      }
-    });
-
-    toggleChangePassBtn.addEventListener("click", () => {
-      changePassForm.classList.toggle("hidden");
-      if (!changePassForm.classList.contains("hidden")) {
-        currentPassInput.focus();
-      }
-    });
-
-    changePassForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const user = auth.currentUser;
-      if (!user || (user.email || "").toLowerCase() !== REQUIRED_EMAIL) {
-        return showAuthMessage("يجب تسجيل الدخول أولاً.", true);
-      }
-      const currentPass = currentPassInput.value;
-      const newPass = newPassInput.value;
-      if (newPass.length < 6) {
-        return showAuthMessage("كلمة السر الجديدة يجب أن تكون 6 أحرف على الأقل.", true);
-      }
-      saveNewPassBtn.disabled = true;
-      try {
-        const cred = EmailAuthProvider.credential(REQUIRED_EMAIL, currentPass);
-        await reauthenticateWithCredential(user, cred);
-        await updatePassword(user, newPass);
-        await syncGeneratorSourceConfig(user);
-        currentPassInput.value = "";
-        newPassInput.value = "";
-        changePassForm.classList.add("hidden");
-        showAuthMessage("تم تحديث كلمة السر بنجاح وبقي الحساب مفعّلاً.", false);
-      } catch (err) {
-        showAuthMessage("تعذر تغيير كلمة السر: " + (err.code || err.message), true);
-      } finally {
-        saveNewPassBtn.disabled = false;
       }
     });
 
@@ -717,7 +666,7 @@
         }
         await syncGeneratorSourceConfig(cred.user);
         authPassword.value = "";
-        showAuthMessage("تم التحقق من الحساب ومزامنة المصدر في Firebase.", false);
+        hideAuthMessage();
       } catch (err) {
         showAuthMessage("تعذر تسجيل الدخول: " + (err.code || err.message), true);
       } finally {
@@ -726,7 +675,6 @@
     });
 
     authLogoutBtn.addEventListener("click", async () => {
-      changePassForm.classList.add("hidden");
       await signOut(auth);
       showAuthMessage("تم تسجيل الخروج من حساب المولد.", false);
     });
@@ -734,21 +682,30 @@
     onAuthStateChanged(auth, async (user) => {
       const email = (user?.email || "").toLowerCase();
       if (user && email === REQUIRED_EMAIL) {
-        window.__wadiaaGeneratorAuth = { ready: true, email: REQUIRED_EMAIL, uid: user.uid };
-        authBadge.textContent = "معتمد ✓";
-        authBadge.className = "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900";
+        authTopInfo.classList.add("hidden");
         authForm.classList.add("hidden");
         authSessionBar.classList.remove("hidden");
-        generateBtn.disabled = false;
-        try { await syncGeneratorSourceConfig(user); } catch (_) {}
+        try {
+          await syncGeneratorSourceConfig(user);
+          const check = await verifyGeneratorSourceFromFirestore(REQUIRED_EMAIL);
+          window.__wadiaaGeneratorAuth = {
+            ready: true,
+            email: REQUIRED_EMAIL,
+            uid: user.uid,
+            verifiedSource: check.ok
+          };
+          generateBtn.disabled = !check.ok;
+          if (!check.ok) showError(check.reason);
+        } catch (_) {
+          window.__wadiaaGeneratorAuth = { ready: true, email: REQUIRED_EMAIL, uid: user.uid, verifiedSource: false };
+          generateBtn.disabled = false;
+        }
       } else {
         if (user) { try { await signOut(auth); } catch (_) {} }
-        window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
-        authBadge.textContent = "غير مسجل الدخول";
-        authBadge.className = "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800";
+        window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
+        authTopInfo.classList.remove("hidden");
         authForm.classList.remove("hidden");
         authSessionBar.classList.add("hidden");
-        changePassForm.classList.add("hidden");
         generateBtn.disabled = true;
       }
     });
