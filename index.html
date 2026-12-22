@@ -370,10 +370,8 @@
         hideError();
         localStorage.setItem(STORAGE_SCHOOL_KEY, cleanedSchool);
         localStorage.setItem(SHARED_SCHOOL_KEY, cleanedSchool);
-        if (cleanedPin) {
-          localStorage.setItem(STORAGE_PIN_KEY, cleanedPin);
-          localStorage.setItem(SHARED_PIN_KEY, cleanedPin);
-        }
+        localStorage.setItem(STORAGE_PIN_KEY, cleanedPin);
+        localStorage.setItem(SHARED_PIN_KEY, cleanedPin);
         setFrozenState(true);
       }
     });
@@ -704,20 +702,22 @@
         authSessionLabel.textContent = `مفعل • ${user.uid.slice(0, 8)}...`;
         window.__wadiaaHideError?.();
 
+        // تفعيل التوليد مباشرة بمجرد تطابق الحساب والـ UID (الضوء الأخضر)
+        window.__wadiaaGeneratorAuth = {
+          ready: true,
+          email: REQUIRED_EMAIL,
+          uid: REQUIRED_UID,
+          verifiedSource: false
+        };
+        generateBtn.disabled = false;
+
+        // فحص اختياري للوثيقة في الخلفية دون تعطيل الزر
         try {
           const check = await verifyGeneratorSourceFromFirestore(REQUIRED_EMAIL);
-          window.__wadiaaGeneratorAuth = {
-            ready: true,
-            email: REQUIRED_EMAIL,
-            uid: REQUIRED_UID,
-            verifiedSource: check.ok
-          };
-          generateBtn.disabled = !check.ok;
+          window.__wadiaaGeneratorAuth.verifiedSource = check.ok;
           if (!check.ok) window.__wadiaaShowError?.(check.reason);
         } catch (err) {
-          window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
-          generateBtn.disabled = true;
-          window.__wadiaaShowError?.("تعذر قراءة config/generator_source: " + (err.code || err.message));
+          console.warn("config/generator_source check skipped:", err?.code || err?.message || err);
         }
       } else {
         if (user) { try { await signOut(auth); } catch (_) {} }
