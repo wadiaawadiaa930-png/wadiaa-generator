@@ -86,7 +86,7 @@
       </p>
     </header>
 
-    <!-- بوابة مصادقة Firebase Auth فقط (بدون رفع أي بيانات لـ Firestore) -->
+    <!-- بوابة مصادقة Firebase Auth فقط (التحقق من البريد الإلكتروني فقط بدون UID وبدون Firestore) -->
     <section id="auth-panel" class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/80" style="border-color: var(--border);">
       <div id="auth-top-info" class="flex items-center justify-between gap-2 border-b pb-2" style="border-color: var(--border);">
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
@@ -145,7 +145,7 @@
         <div class="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2.5 rounded-xl">
           <div class="flex items-center gap-2 min-w-0">
             <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0" aria-hidden="true"></span>
-            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate">مفعل (Auth فقط)</span>
+            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate" dir="ltr">wadiaawadiaa930@gmail.com</span>
           </div>
           <button
             id="auth-logout-btn"
@@ -258,7 +258,6 @@
     const UNIFIED_PREFIX = "WADIAA_UNIFIED:";
     const ENC_PREFIX = "WADIAA_ENC:";
     const AUTHORIZED_GENERATOR_EMAIL = "wadiaawadiaa930@gmail.com";
-    const AUTHORIZED_GENERATOR_UID = "6fCbSrrq5rUWQqn09B1qxZPDvK13";
 
     const STORAGE_SCHOOL_KEY = "wadiaa_gen_school_num_v1";
     const STORAGE_PIN_KEY = "wadiaa_gen_pin_v1";
@@ -286,7 +285,7 @@
 
     let isFrozen = true;
     let isGeneratingQr = false;
-    window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
+    window.__wadiaaGeneratorAuth = { ready: false, email: "" };
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
     function showError(message) { genError.textContent = message; genError.classList.remove("hidden"); }
@@ -298,8 +297,7 @@
       const authState = window.__wadiaaGeneratorAuth || {};
       return Boolean(
         authState.ready &&
-        authState.email === AUTHORIZED_GENERATOR_EMAIL &&
-        authState.uid === AUTHORIZED_GENERATOR_UID
+        String(authState.email || "").trim().toLowerCase() === AUTHORIZED_GENERATOR_EMAIL
       );
     }
 
@@ -389,19 +387,18 @@
       return btoa(binary);
     }
 
-    function buildAutoDualPayload(url, refLabel, schoolNum, pin, sourceMeta) {
+    function buildAutoDualPayload(url, refLabel, schoolNum, pin, sourceEmail) {
       const sch = cleanDigits(schoolNum);
       const p = cleanDigits(pin);
       if (!sch) return { error: "يجب إدخال رقم المدرسة أولاً." };
 
-      // دمج البريد المعتمد محلياً داخل التشفير بدون رفعه على Firebase
+      // دمج البريد الإلكتروني المعتمد فقط محلياً داخل التشفير بدون UID وبدون رفع إلى Firebase
       const baseFields = {
         url,
         ref: refLabel || "",
         schoolNum: sch,
         school: sch,
-        sourceEmail: String(sourceMeta.email || "").trim().toLowerCase(),
-        sourceUid: String(sourceMeta.uid || "").trim(),
+        sourceEmail: String(sourceEmail || "").trim().toLowerCase(),
         verified: true
       };
 
@@ -496,7 +493,7 @@
 
       try {
         if (!isAuthorizedSession()) {
-          return showError("يجب تسجيل الدخول بالبريد والـ UID المعتمد أولاً.");
+          return showError("يجب تسجيل الدخول بالبريد الإلكتروني المعتمد أولاً.");
         }
         if (typeof QRCode !== "function") {
           return showError("تعذر تحميل مكتبة توليد QRCode.");
@@ -512,12 +509,9 @@
         if (!schoolNum) return showError("يجب إدخال رقم المدرسة أولاً.");
 
         const authState = window.__wadiaaGeneratorAuth;
-        const sourceMeta = {
-          email: authState.email || AUTHORIZED_GENERATOR_EMAIL,
-          uid: authState.uid || AUTHORIZED_GENERATOR_UID
-        };
+        const sourceEmail = authState.email || AUTHORIZED_GENERATOR_EMAIL;
 
-        const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, sourceMeta);
+        const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, sourceEmail);
         if (built.error) return showError(built.error);
 
         const usedLevel = renderQrWithFallbackLevels(built.cipher);
@@ -588,7 +582,6 @@
     };
 
     const REQUIRED_EMAIL = "wadiaawadiaa930@gmail.com";
-    const REQUIRED_UID = "6fCbSrrq5rUWQqn09B1qxZPDvK13";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -634,10 +627,10 @@
       authSubmitBtn.disabled = true;
       try {
         const cred = await signInWithEmailAndPassword(auth, REQUIRED_EMAIL, authPassword.value);
-        const email = (cred.user.email || "").toLowerCase();
-        if (email !== REQUIRED_EMAIL || cred.user.uid !== REQUIRED_UID) {
+        const email = (cred.user.email || "").trim().toLowerCase();
+        if (email !== REQUIRED_EMAIL) {
           await signOut(auth);
-          return showAuthMessage("هذا الحساب غير معتمد (يجب تطابق البريد والـ UID).", true);
+          return showAuthMessage("هذا الحساب غير معتمد (يجب تطابق البريد الإلكتروني).", true);
         }
         authPassword.value = "";
         hideAuthMessage();
@@ -653,25 +646,24 @@
       showAuthMessage("تم تسجيل الخروج من وديعة QR.", false);
     });
 
-    // التحقق عبر Firebase Auth فقط عند الدخول، ثم فتح التوليد مباشرة
+    // التحقق عبر Firebase Auth من البريد الإلكتروني فقط عند الدخول، ثم فتح التوليد مباشرة
     onAuthStateChanged(auth, async (user) => {
-      const email = (user?.email || "").toLowerCase();
-      if (user && email === REQUIRED_EMAIL && user.uid === REQUIRED_UID) {
+      const email = (user?.email || "").trim().toLowerCase();
+      if (user && email === REQUIRED_EMAIL) {
         authTopInfo.classList.add("hidden");
         authForm.classList.add("hidden");
         authSessionBar.classList.remove("hidden");
-        authSessionLabel.textContent = `مفعل • ${user.uid.slice(0, 8)}...`;
+        authSessionLabel.textContent = `مفعل • ${REQUIRED_EMAIL}`;
         window.__wadiaaHideError?.();
 
         window.__wadiaaGeneratorAuth = {
           ready: true,
-          email: REQUIRED_EMAIL,
-          uid: REQUIRED_UID
+          email: REQUIRED_EMAIL
         };
         generateBtn.disabled = false;
       } else {
         if (user) { try { await signOut(auth); } catch (_) {} }
-        window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
+        window.__wadiaaGeneratorAuth = { ready: false, email: "" };
         authTopInfo.classList.remove("hidden");
         authForm.classList.remove("hidden");
         authSessionBar.classList.add("hidden");
