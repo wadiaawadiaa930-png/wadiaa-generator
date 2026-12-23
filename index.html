@@ -109,15 +109,25 @@
         </div>
         <div class="space-y-1">
           <label for="auth-password" class="block text-xs font-extrabold" style="color: var(--navy);">كلمة السر</label>
-          <input
-            id="auth-password"
-            type="password"
-            required
-            autocomplete="current-password"
-            placeholder="أدخل كلمة سر الحساب"
-            class="w-full px-3 py-2 text-sm rounded-xl border outline-none bg-white focus:ring-2 focus:ring-[#0c3559]/20"
-            style="border-color: var(--border);"
-          />
+          <div class="relative">
+            <input
+              id="auth-password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="أدخل كلمة سر الحساب"
+              class="w-full px-3 py-2 pl-12 text-sm rounded-xl border outline-none bg-white focus:ring-2 focus:ring-[#0c3559]/20"
+              style="border-color: var(--border);"
+            />
+            <button
+              id="toggle-password-btn"
+              type="button"
+              aria-label="إظهار أو إخفاء كلمة السر"
+              class="absolute left-2 top-1/2 -translate-y-1/2 px-2 py-1 text-xs font-bold text-slate-600 hover:text-[#0c3559] cursor-pointer"
+            >
+              إظهار
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-2 pt-1">
@@ -252,9 +262,7 @@
   </main>
 
   <script>
-    // ضع رابط خادم التوقيع للإنتاج؛ اتركه فارغاً لاستخدام المحوّل المحلي (HMAC للتجربة)
     const SERVER_SIGN_ENDPOINT = "";
-    // يجب أن يطابق DEV_HMAC_SECRET في تطبيق المعلم عند استخدام المحوّل المحلي
     const LOCAL_DEV_HMAC_SECRET = "WADIAA_DEV_SECRET_2026";
 
     const SIGNED_PREFIX = "WADIAA_SIGNED:";
@@ -283,10 +291,18 @@
     const finalCanvas = document.getElementById("final-canvas");
     const downloadBtn = document.getElementById("download-btn");
     const qrcodeSource = document.getElementById("qrcode-source");
+    const passwordInput = document.getElementById("auth-password");
+    const togglePasswordBtn = document.getElementById("toggle-password-btn");
 
     let isFrozen = true;
     let isGeneratingQr = false;
     window.__wadiaaGeneratorAuth = { ready: false, email: "", getIdToken: null };
+
+    togglePasswordBtn.addEventListener("click", () => {
+      const isHidden = passwordInput.type === "password";
+      passwordInput.type = isHidden ? "text" : "password";
+      togglePasswordBtn.textContent = isHidden ? "إخفاء" : "إظهار";
+    });
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
     function showError(message) { genError.textContent = message; genError.classList.remove("hidden"); }
@@ -670,6 +686,8 @@
           return showAuthMessage("هذا الحساب غير معتمد (يجب تطابق البريد الإلكتروني).", true);
         }
         authPassword.value = "";
+        passwordInput.type = "password";
+        togglePasswordBtn.textContent = "إظهار";
         hideAuthMessage();
       } catch (err) {
         showAuthMessage("تعذر تسجيل الدخول: " + (err.code || err.message), true);
