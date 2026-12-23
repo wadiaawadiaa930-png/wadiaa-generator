@@ -91,7 +91,7 @@
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
           مقفل
         </span>
-        <span class="text-[11px] font-bold text-slate-600">دخول محمي بكلمة سر</span>
+        <span class="text-[11px] font-bold text-slate-600">دخول محمي عبر Firebase</span>
       </div>
 
       <form id="auth-login-form" class="space-y-2.5">
@@ -122,7 +122,7 @@
           <button
             id="auth-submit-btn"
             type="submit"
-            class="w-full py-2.5 px-4 rounded-xl text-white font-bold text-xs cursor-pointer transition hover:opacity-95"
+            class="w-full py-2.5 px-4 rounded-xl text-white font-bold text-xs cursor-pointer transition hover:opacity-95 disabled:opacity-60"
             style="background-color: var(--navy);"
           >
             فتح وتفعيل وديعة QR
@@ -254,14 +254,11 @@
     const LOCAL_DEV_HMAC_SECRET = "WADIAA_DEV_SECRET_2026";
 
     const SIGNED_PREFIX = "WADIAA_SIGNED:";
-    // كلمة السر المطلوبة لفتح وتفعيل المولد على أي جهاز (غيّرها إلى كلمتك الخاصة)
-    const ACCESS_PASSCODE = "wadiaa2026";
     // البريد المعتمد مضمّن مشفراً داخل الحمولة الموقّعة دون عرضه في الواجهة
     const AUTHORIZED_GENERATOR_EMAIL = "wadiaawadiaa930@gmail.com";
 
     const STORAGE_SCHOOL_KEY = "wadiaa_gen_school_num_v1";
     const STORAGE_PIN_KEY = "wadiaa_gen_pin_v1";
-    const STORAGE_UNLOCKED_KEY = "wadiaa_gen_unlocked_v1";
     const SHARED_SCHOOL_KEY = "wadiaa_fixed_school_num_v1";
     const SHARED_PIN_KEY = "wadiaa_frozen_pin_v3";
 
@@ -319,12 +316,12 @@
       authMsg.textContent = "";
     }
 
-    function setUnlockedState(unlocked) {
+    function setUnlockedState(unlocked, authPayload = null) {
       if (unlocked) {
         window.__wadiaaGeneratorAuth = {
           ready: true,
-          email: AUTHORIZED_GENERATOR_EMAIL,
-          getIdToken: null
+          email: (authPayload && authPayload.email) || AUTHORIZED_GENERATOR_EMAIL,
+          getIdToken: (authPayload && typeof authPayload.getIdToken === "function") ? authPayload.getIdToken : null
         };
         authTopInfo.classList.add("hidden");
         authForm.classList.add("hidden");
@@ -339,25 +336,9 @@
         generateBtn.disabled = true;
       }
     }
-
-    authForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      if (passwordInput.value !== ACCESS_PASSCODE) {
-        return showAuthMessage("كلمة السر غير صحيحة.", true);
-      }
-      passwordInput.value = "";
-      passwordInput.type = "password";
-      togglePasswordBtn.textContent = "إظهار";
-      localStorage.setItem(STORAGE_UNLOCKED_KEY, "1");
-      hideAuthMessage();
-      setUnlockedState(true);
-    });
-
-    authLogoutBtn.addEventListener("click", () => {
-      localStorage.removeItem(STORAGE_UNLOCKED_KEY);
-      setUnlockedState(false);
-      showAuthMessage("تم قفل المولد.", false);
-    });
+    window.__wadiaaSetUnlockedState = setUnlockedState;
+    window.__wadiaaShowAuthMessage = showAuthMessage;
+    window.__wadiaaHideAuthMessage = hideAuthMessage;
 
     function isAuthorizedSession() {
       const authState = window.__wadiaaGeneratorAuth || {};
@@ -405,7 +386,7 @@
       if (savedSchool) schoolInput.value = savedSchool;
       if (savedPin) pinInput.value = savedPin;
       setFrozenState(true);
-      setUnlockedState(localStorage.getItem(STORAGE_UNLOCKED_KEY) === "1");
+      setUnlockedState(false);
     }
 
     [schoolInput, pinInput, labelInput].forEach((inputEl) => {
@@ -584,7 +565,7 @@
 
       try {
         if (!isAuthorizedSession()) {
-          return showError("يجب إدخال كلمة السر أولاً.");
+          return showError("يجب تسجيل الدخول أولاً.");
         }
         if (typeof QRCode !== "function") {
           return showError("تعذر تحميل مكتبة توليد QRCode.");
@@ -661,7 +642,15 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      sendPasswordResetEmail,
+      signOut,
+      onAuthStateChanged,
+      setPersistence,
+      browserLocalPersistence
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -677,25 +666,99 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
 
-    const authResetBtn = document.getElementById("auth-reset-btn");
-    const authMsg = document.getElementById("auth-msg");
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
 
-    function showResetMessage(text, isError) {
-      authMsg.textContent = text;
-      authMsg.className = "text-xs font-bold text-center rounded-lg px-2.5 py-2 " +
-        (isError ? "bg-rose-50 text-rose-800 border border-rose-300" : "bg-emerald-50 text-emerald-800 border border-emerald-300");
-      authMsg.classList.remove("hidden");
+    const authForm = document.getElementById("auth-login-form");
+    const authSubmitBtn = document.getElementById("auth-submit-btn");
+    const authResetBtn = document.getElementById("auth-reset-btn");
+    const authLogoutBtn = document.getElementById("auth-logout-btn");
+    const passwordInput = document.getElementById("auth-password");
+    const togglePasswordBtn = document.getElementById("toggle-password-btn");
+
+    function mapAuthError(err) {
+      const code = err?.code || "";
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        return "كلمة السر غير صحيحة للحساب المعتمد.";
+      }
+      if (code === "auth/too-many-requests") {
+        return "تمت محاولات كثيرة. انتظر قليلاً ثم أعد المحاولة.";
+      }
+      if (code === "auth/network-request-failed") {
+        return "تعذر الاتصال بالإنترنت للتحقق من Firebase.";
+      }
+      return "تعذر تسجيل الدخول: " + (code || err?.message || "خطأ غير معروف");
     }
+
+    authForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = passwordInput.value;
+      if (!password) {
+        return window.__wadiaaShowAuthMessage("أدخل كلمة السر أولاً.", true);
+      }
+
+      authSubmitBtn.disabled = true;
+      const prevLabel = authSubmitBtn.textContent;
+      authSubmitBtn.textContent = "جاري التحقق...";
+
+      try {
+        const cred = await signInWithEmailAndPassword(auth, REQUIRED_EMAIL, password);
+        const userEmail = (cred.user?.email || "").trim().toLowerCase();
+        if (userEmail !== REQUIRED_EMAIL) {
+          await signOut(auth);
+          return window.__wadiaaShowAuthMessage("هذا الحساب غير معتمد لتشغيل المولد.", true);
+        }
+
+        passwordInput.value = "";
+        passwordInput.type = "password";
+        togglePasswordBtn.textContent = "إظهار";
+        window.__wadiaaHideAuthMessage();
+        window.__wadiaaSetUnlockedState(true, {
+          email: REQUIRED_EMAIL,
+          getIdToken: () => cred.user.getIdToken()
+        });
+      } catch (err) {
+        window.__wadiaaSetUnlockedState(false);
+        window.__wadiaaShowAuthMessage(mapAuthError(err), true);
+      } finally {
+        authSubmitBtn.disabled = false;
+        authSubmitBtn.textContent = prevLabel;
+      }
+    });
+
+    authLogoutBtn.addEventListener("click", async () => {
+      authLogoutBtn.disabled = true;
+      try {
+        await signOut(auth);
+        window.__wadiaaSetUnlockedState(false);
+        window.__wadiaaShowAuthMessage("تم قفل المولد وتسجيل الخروج.", false);
+      } catch (err) {
+        window.__wadiaaShowAuthMessage("تعذر القفل: " + (err?.code || err?.message), true);
+      } finally {
+        authLogoutBtn.disabled = false;
+      }
+    });
 
     authResetBtn.addEventListener("click", async () => {
       authResetBtn.disabled = true;
       try {
         await sendPasswordResetEmail(auth, REQUIRED_EMAIL);
-        showResetMessage("تم إرسال رابط تغيير كلمة السر من Firebase إلى الحساب المعتمد.", false);
+        window.__wadiaaShowAuthMessage("تم إرسال رابط تغيير كلمة السر من Firebase إلى الحساب المعتمد.", false);
       } catch (err) {
-        showResetMessage("تعذر إرسال الرابط: " + (err.code || err.message), true);
+        window.__wadiaaShowAuthMessage("تعذر إرسال الرابط: " + (err?.code || err?.message), true);
       } finally {
         authResetBtn.disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      const email = (user?.email || "").trim().toLowerCase();
+      if (user && email === REQUIRED_EMAIL) {
+        window.__wadiaaSetUnlockedState(true, {
+          email: REQUIRED_EMAIL,
+          getIdToken: () => user.getIdToken()
+        });
+      } else {
+        window.__wadiaaSetUnlockedState(false);
       }
     });
   </script>
