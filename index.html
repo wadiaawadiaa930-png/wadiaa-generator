@@ -86,7 +86,7 @@
       </p>
     </header>
 
-    <!-- بوابة مصادقة Firebase Auth -->
+    <!-- بوابة مصادقة Firebase Auth فقط (بدون رفع أي بيانات لـ Firestore) -->
     <section id="auth-panel" class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/80" style="border-color: var(--border);">
       <div id="auth-top-info" class="flex items-center justify-between gap-2 border-b pb-2" style="border-color: var(--border);">
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
@@ -145,7 +145,7 @@
         <div class="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2.5 rounded-xl">
           <div class="flex items-center gap-2 min-w-0">
             <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0" aria-hidden="true"></span>
-            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate">مفعل (Email + UID)</span>
+            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate">مفعل (Auth فقط)</span>
           </div>
           <button
             id="auth-logout-btn"
@@ -286,7 +286,7 @@
 
     let isFrozen = true;
     let isGeneratingQr = false;
-    window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
+    window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
     function showError(message) { genError.textContent = message; genError.classList.remove("hidden"); }
@@ -394,13 +394,14 @@
       const p = cleanDigits(pin);
       if (!sch) return { error: "يجب إدخال رقم المدرسة أولاً." };
 
+      // دمج البريد المعتمد محلياً داخل التشفير بدون رفعه على Firebase
       const baseFields = {
         url,
         ref: refLabel || "",
         schoolNum: sch,
         school: sch,
-        sourceEmail: sourceMeta.email,
-        sourceUid: sourceMeta.uid,
+        sourceEmail: String(sourceMeta.email || "").trim().toLowerCase(),
+        sourceUid: String(sourceMeta.uid || "").trim(),
         verified: true
       };
 
@@ -412,7 +413,7 @@
       if (!p) {
         return {
           cipher: `${ENC_PREFIX}${directorEnc}`,
-          modeLabel: "تلقائي (المدير فقط — أضف PIN لتفعيل طبقة المعلم)"
+          modeLabel: "تلقائي محلي (المدير فقط — أضف PIN لتفعيل طبقة المعلم)"
         };
       }
 
@@ -423,7 +424,7 @@
 
       return {
         cipher: `${UNIFIED_PREFIX}${sch}:${p}:${directorEnc}|${teacherEnc}`,
-        modeLabel: "تلقائي موحد ببصمة المصدر (المعلم + المدير)"
+        modeLabel: "تلقائي موحد ببصمة البريد المحلية (المعلم + المدير)"
       };
     }
 
@@ -575,13 +576,6 @@
       setPersistence,
       browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import {
-      getFirestore,
-      doc,
-      getDoc,
-      setDoc,
-      serverTimestamp
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -598,7 +592,6 @@
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    const db = getFirestore(app);
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
     const authTopInfo = document.getElementById("auth-top-info");
@@ -624,38 +617,6 @@
       authMsg.textContent = "";
     }
 
-    async function verifyGeneratorSourceFromFirestore(expectedEmail = REQUIRED_EMAIL) {
-      const snap = await getDoc(doc(db, "config", "generator_source"));
-      if (!snap.exists()) {
-        return { ok: false, reason: "مستند المصدر المعتمد غير موجود في Firestore." };
-      }
-      const data = snap.data() || {};
-      const authorizedEmail = String(data.authorizedEmail || "").trim().toLowerCase();
-      const generatorUid = String(data.generatorUid || "").trim();
-      if (
-        !data.verified ||
-        authorizedEmail !== String(expectedEmail).trim().toLowerCase() ||
-        generatorUid !== REQUIRED_UID
-      ) {
-        return { ok: false, reason: "بيانات المصدر المعتمد في Firestore لا تطابق البريد والـ UID." };
-      }
-      return { ok: true, authorizedEmail, generatorUid, verified: true };
-    }
-
-    async function syncUserProfile(user) {
-      try {
-        await setDoc(doc(db, "users", user.uid), {
-          email: REQUIRED_EMAIL,
-          uid: REQUIRED_UID,
-          appRole: "wadiaa_qr_generator",
-          verified: true,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-      } catch (err) {
-        console.warn("users profile sync skipped:", err?.code || err?.message || err);
-      }
-    }
-
     authResetBtn.addEventListener("click", async () => {
       authResetBtn.disabled = true;
       try {
@@ -678,7 +639,6 @@
           await signOut(auth);
           return showAuthMessage("هذا الحساب غير معتمد (يجب تطابق البريد والـ UID).", true);
         }
-        await syncUserProfile(cred.user);
         authPassword.value = "";
         hideAuthMessage();
       } catch (err) {
@@ -693,6 +653,7 @@
       showAuthMessage("تم تسجيل الخروج من وديعة QR.", false);
     });
 
+    // التحقق عبر Firebase Auth فقط عند الدخول، ثم فتح التوليد مباشرة
     onAuthStateChanged(auth, async (user) => {
       const email = (user?.email || "").toLowerCase();
       if (user && email === REQUIRED_EMAIL && user.uid === REQUIRED_UID) {
@@ -702,26 +663,15 @@
         authSessionLabel.textContent = `مفعل • ${user.uid.slice(0, 8)}...`;
         window.__wadiaaHideError?.();
 
-        // تفعيل التوليد مباشرة بمجرد تطابق الحساب والـ UID (الضوء الأخضر)
         window.__wadiaaGeneratorAuth = {
           ready: true,
           email: REQUIRED_EMAIL,
-          uid: REQUIRED_UID,
-          verifiedSource: false
+          uid: REQUIRED_UID
         };
         generateBtn.disabled = false;
-
-        // فحص اختياري للوثيقة في الخلفية دون تعطيل الزر
-        try {
-          const check = await verifyGeneratorSourceFromFirestore(REQUIRED_EMAIL);
-          window.__wadiaaGeneratorAuth.verifiedSource = check.ok;
-          if (!check.ok) window.__wadiaaShowError?.(check.reason);
-        } catch (err) {
-          console.warn("config/generator_source check skipped:", err?.code || err?.message || err);
-        }
       } else {
         if (user) { try { await signOut(auth); } catch (_) {} }
-        window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "", verifiedSource: false };
+        window.__wadiaaGeneratorAuth = { ready: false, email: "", uid: "" };
         authTopInfo.classList.remove("hidden");
         authForm.classList.remove("hidden");
         authSessionBar.classList.add("hidden");
