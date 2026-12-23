@@ -89,24 +89,12 @@
     <section id="auth-panel" class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/80" style="border-color: var(--border);">
       <div id="auth-top-info" class="flex items-center justify-between gap-2 border-b pb-2" style="border-color: var(--border);">
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
-          غير مسجل الدخول
+          مقفل
         </span>
-        <span class="text-[11px] font-bold text-slate-600" dir="ltr">wadiaawadiaa930@gmail.com</span>
+        <span class="text-[11px] font-bold text-slate-600">دخول محمي بكلمة سر</span>
       </div>
 
       <form id="auth-login-form" class="space-y-2.5">
-        <div class="space-y-1">
-          <label for="auth-email" class="block text-xs font-extrabold" style="color: var(--navy);">البريد الإلكتروني المعتمد</label>
-          <input
-            id="auth-email"
-            type="email"
-            dir="ltr"
-            value="wadiaawadiaa930@gmail.com"
-            readonly
-            class="locked-input w-full px-3 py-2 text-xs font-bold rounded-xl border outline-none"
-            style="border-color: var(--border);"
-          />
-        </div>
         <div class="space-y-1">
           <label for="auth-password" class="block text-xs font-extrabold" style="color: var(--navy);">كلمة السر</label>
           <div class="relative">
@@ -115,8 +103,8 @@
               type="password"
               required
               autocomplete="current-password"
-              placeholder="أدخل كلمة سر الحساب"
-              class="w-full px-3 py-2 pl-12 text-sm rounded-xl border outline-none bg-white focus:ring-2 focus:ring-[#0c3559]/20"
+              placeholder="أدخل كلمة السر لتفعيل المولد"
+              class="w-full px-3 py-2 pl-16 text-sm rounded-xl border outline-none bg-white focus:ring-2 focus:ring-[#0c3559]/20"
               style="border-color: var(--border);"
             />
             <button
@@ -137,7 +125,7 @@
             class="w-full py-2.5 px-4 rounded-xl text-white font-bold text-xs cursor-pointer transition hover:opacity-95"
             style="background-color: var(--navy);"
           >
-            تسجيل الدخول وتفعيل وديعة QR
+            فتح وتفعيل وديعة QR
           </button>
           <button
             id="auth-reset-btn"
@@ -154,14 +142,14 @@
         <div class="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 px-3 py-2.5 rounded-xl">
           <div class="flex items-center gap-2 min-w-0">
             <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20 shrink-0" aria-hidden="true"></span>
-            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate" dir="ltr">wadiaawadiaa930@gmail.com</span>
+            <span id="auth-session-label" class="text-xs font-extrabold text-emerald-900 truncate">النظام الموقّع مفعل</span>
           </div>
           <button
             id="auth-logout-btn"
             type="button"
             class="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow-sm shrink-0"
           >
-            تسجيل خروج
+            قفل
           </button>
         </div>
       </div>
@@ -266,10 +254,14 @@
     const LOCAL_DEV_HMAC_SECRET = "WADIAA_DEV_SECRET_2026";
 
     const SIGNED_PREFIX = "WADIAA_SIGNED:";
+    // كلمة السر المطلوبة لفتح وتفعيل المولد على أي جهاز (غيّرها إلى كلمتك الخاصة)
+    const ACCESS_PASSCODE = "wadiaa2026";
+    // البريد المعتمد مضمّن مشفراً داخل الحمولة الموقّعة دون عرضه في الواجهة
     const AUTHORIZED_GENERATOR_EMAIL = "wadiaawadiaa930@gmail.com";
 
     const STORAGE_SCHOOL_KEY = "wadiaa_gen_school_num_v1";
     const STORAGE_PIN_KEY = "wadiaa_gen_pin_v1";
+    const STORAGE_UNLOCKED_KEY = "wadiaa_gen_unlocked_v1";
     const SHARED_SCHOOL_KEY = "wadiaa_fixed_school_num_v1";
     const SHARED_PIN_KEY = "wadiaa_frozen_pin_v3";
 
@@ -293,6 +285,11 @@
     const qrcodeSource = document.getElementById("qrcode-source");
     const passwordInput = document.getElementById("auth-password");
     const togglePasswordBtn = document.getElementById("toggle-password-btn");
+    const authTopInfo = document.getElementById("auth-top-info");
+    const authForm = document.getElementById("auth-login-form");
+    const authSessionBar = document.getElementById("auth-session-bar");
+    const authLogoutBtn = document.getElementById("auth-logout-btn");
+    const authMsg = document.getElementById("auth-msg");
 
     let isFrozen = true;
     let isGeneratingQr = false;
@@ -310,12 +307,61 @@
     window.__wadiaaShowError = showError;
     window.__wadiaaHideError = hideError;
 
+    function showAuthMessage(text, isError) {
+      authMsg.textContent = text;
+      authMsg.className = "text-xs font-bold text-center rounded-lg px-2.5 py-2 " +
+        (isError ? "bg-rose-50 text-rose-800 border border-rose-300" : "bg-emerald-50 text-emerald-800 border border-emerald-300");
+      authMsg.classList.remove("hidden");
+    }
+
+    function hideAuthMessage() {
+      authMsg.classList.add("hidden");
+      authMsg.textContent = "";
+    }
+
+    function setUnlockedState(unlocked) {
+      if (unlocked) {
+        window.__wadiaaGeneratorAuth = {
+          ready: true,
+          email: AUTHORIZED_GENERATOR_EMAIL,
+          getIdToken: null
+        };
+        authTopInfo.classList.add("hidden");
+        authForm.classList.add("hidden");
+        authSessionBar.classList.remove("hidden");
+        generateBtn.disabled = false;
+        hideError();
+      } else {
+        window.__wadiaaGeneratorAuth = { ready: false, email: "", getIdToken: null };
+        authTopInfo.classList.remove("hidden");
+        authForm.classList.remove("hidden");
+        authSessionBar.classList.add("hidden");
+        generateBtn.disabled = true;
+      }
+    }
+
+    authForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (passwordInput.value !== ACCESS_PASSCODE) {
+        return showAuthMessage("كلمة السر غير صحيحة.", true);
+      }
+      passwordInput.value = "";
+      passwordInput.type = "password";
+      togglePasswordBtn.textContent = "إظهار";
+      localStorage.setItem(STORAGE_UNLOCKED_KEY, "1");
+      hideAuthMessage();
+      setUnlockedState(true);
+    });
+
+    authLogoutBtn.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_UNLOCKED_KEY);
+      setUnlockedState(false);
+      showAuthMessage("تم قفل المولد.", false);
+    });
+
     function isAuthorizedSession() {
       const authState = window.__wadiaaGeneratorAuth || {};
-      return Boolean(
-        authState.ready &&
-        String(authState.email || "").trim().toLowerCase() === AUTHORIZED_GENERATOR_EMAIL
-      );
+      return Boolean(authState.ready && authState.email);
     }
 
     function syncClearUrlButtons() {
@@ -359,6 +405,7 @@
       if (savedSchool) schoolInput.value = savedSchool;
       if (savedPin) pinInput.value = savedPin;
       setFrozenState(true);
+      setUnlockedState(localStorage.getItem(STORAGE_UNLOCKED_KEY) === "1");
     }
 
     [schoolInput, pinInput, labelInput].forEach((inputEl) => {
@@ -433,12 +480,12 @@
         return signLocalAdapter({ url, refLabel, schoolNum, pin, sourceEmail });
       }
 
+      const headers = { "Content-Type": "application/json" };
+      if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+
       const response = await fetch(SERVER_SIGN_ENDPOINT, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${idToken}`
-        },
+        headers,
         body: JSON.stringify({
           url,
           ref: refLabel || "",
@@ -537,7 +584,7 @@
 
       try {
         if (!isAuthorizedSession()) {
-          return showError("يجب تسجيل الدخول بالبريد الإلكتروني المعتمد أولاً.");
+          return showError("يجب إدخال كلمة السر أولاً.");
         }
         if (typeof QRCode !== "function") {
           return showError("تعذر تحميل مكتبة توليد QRCode.");
@@ -614,15 +661,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import {
-      getAuth,
-      signInWithEmailAndPassword,
-      sendPasswordResetEmail,
-      signOut,
-      onAuthStateChanged,
-      setPersistence,
-      browserLocalPersistence
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getAuth, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -635,94 +674,28 @@
     };
 
     const REQUIRED_EMAIL = "wadiaawadiaa930@gmail.com";
-
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
-    setPersistence(auth, browserLocalPersistence).catch(() => {});
 
-    const authTopInfo = document.getElementById("auth-top-info");
-    const authForm = document.getElementById("auth-login-form");
-    const authPassword = document.getElementById("auth-password");
-    const authSubmitBtn = document.getElementById("auth-submit-btn");
     const authResetBtn = document.getElementById("auth-reset-btn");
-    const authSessionBar = document.getElementById("auth-session-bar");
-    const authSessionLabel = document.getElementById("auth-session-label");
-    const authLogoutBtn = document.getElementById("auth-logout-btn");
     const authMsg = document.getElementById("auth-msg");
-    const generateBtn = document.getElementById("generate-btn");
 
-    function showAuthMessage(text, isError) {
+    function showResetMessage(text, isError) {
       authMsg.textContent = text;
       authMsg.className = "text-xs font-bold text-center rounded-lg px-2.5 py-2 " +
         (isError ? "bg-rose-50 text-rose-800 border border-rose-300" : "bg-emerald-50 text-emerald-800 border border-emerald-300");
       authMsg.classList.remove("hidden");
     }
 
-    function hideAuthMessage() {
-      authMsg.classList.add("hidden");
-      authMsg.textContent = "";
-    }
-
     authResetBtn.addEventListener("click", async () => {
       authResetBtn.disabled = true;
       try {
         await sendPasswordResetEmail(auth, REQUIRED_EMAIL);
-        showAuthMessage("تم إرسال رابط تغيير كلمة السر من Firebase إلى البريد المعتمد.", false);
+        showResetMessage("تم إرسال رابط تغيير كلمة السر من Firebase إلى الحساب المعتمد.", false);
       } catch (err) {
-        showAuthMessage("تعذر إرسال الرابط: " + (err.code || err.message), true);
+        showResetMessage("تعذر إرسال الرابط: " + (err.code || err.message), true);
       } finally {
         authResetBtn.disabled = false;
-      }
-    });
-
-    authForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      authSubmitBtn.disabled = true;
-      try {
-        const cred = await signInWithEmailAndPassword(auth, REQUIRED_EMAIL, authPassword.value);
-        const email = (cred.user.email || "").trim().toLowerCase();
-        if (email !== REQUIRED_EMAIL) {
-          await signOut(auth);
-          return showAuthMessage("هذا الحساب غير معتمد (يجب تطابق البريد الإلكتروني).", true);
-        }
-        authPassword.value = "";
-        passwordInput.type = "password";
-        togglePasswordBtn.textContent = "إظهار";
-        hideAuthMessage();
-      } catch (err) {
-        showAuthMessage("تعذر تسجيل الدخول: " + (err.code || err.message), true);
-      } finally {
-        authSubmitBtn.disabled = false;
-      }
-    });
-
-    authLogoutBtn.addEventListener("click", async () => {
-      await signOut(auth);
-      showAuthMessage("تم تسجيل الخروج من وديعة QR.", false);
-    });
-
-    onAuthStateChanged(auth, async (user) => {
-      const email = (user?.email || "").trim().toLowerCase();
-      if (user && email === REQUIRED_EMAIL) {
-        authTopInfo.classList.add("hidden");
-        authForm.classList.add("hidden");
-        authSessionBar.classList.remove("hidden");
-        authSessionLabel.textContent = `مفعل • ${REQUIRED_EMAIL}`;
-        window.__wadiaaHideError?.();
-
-        window.__wadiaaGeneratorAuth = {
-          ready: true,
-          email: REQUIRED_EMAIL,
-          getIdToken: () => user.getIdToken()
-        };
-        generateBtn.disabled = false;
-      } else {
-        if (user) { try { await signOut(auth); } catch (_) {} }
-        window.__wadiaaGeneratorAuth = { ready: false, email: "", getIdToken: null };
-        authTopInfo.classList.remove("hidden");
-        authForm.classList.remove("hidden");
-        authSessionBar.classList.add("hidden");
-        generateBtn.disabled = true;
       }
     });
   </script>
