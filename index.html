@@ -82,11 +82,10 @@
         وديعة QR
       </h1>
       <p class="text-xs font-medium mt-1" style="color: var(--muted);">
-        توليد رموز موقّعة رقمياً من الخادم ومتوافقة مع تطبيقي المعلم والمدير
+        توليد رموز موقّعة رقمياً ومتوافقة مع تطبيقي المعلم والمدير
       </p>
     </header>
 
-    <!-- بوابة مصادقة Firebase Auth فقط (التحقق من البريد الإلكتروني فقط بدون UID وبدون Firestore) -->
     <section id="auth-panel" class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/80" style="border-color: var(--border);">
       <div id="auth-top-info" class="flex items-center justify-between gap-2 border-b pb-2" style="border-color: var(--border);">
         <span id="auth-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800">
@@ -160,7 +159,6 @@
       <p id="auth-msg" class="hidden text-xs font-bold text-center rounded-lg px-2.5 py-2"></p>
     </section>
 
-    <!-- قسم وديعة QR -->
     <section id="panel-generator" class="space-y-4">
       <div class="rounded-2xl border p-3.5 space-y-3 bg-slate-50/70" style="border-color: var(--border);">
         <div class="flex items-center justify-between gap-2">
@@ -187,7 +185,7 @@
 
           <div class="space-y-1">
             <label for="pin-code" class="block text-xs font-extrabold" style="color: var(--navy);">رقم PIN</label>
-            <input id="pin-code" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" placeholder="123456" readonly disabled
+            <input id="pin-code" type="text" inputmode="numeric" pattern="[0-9]*" dir="ltr" placeholder="01" readonly disabled
               class="locked-input w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none transition"
               style="border-color: var(--border); font-family: 'Inter', monospace;" />
           </div>
@@ -218,7 +216,7 @@
       <button id="generate-btn" type="button" disabled
         class="w-full py-3.5 px-4 rounded-xl text-white font-bold text-sm transition active:scale-[0.98] hover:opacity-95 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         style="background-color: var(--navy);">
-        توليد الرمز الموقّع من الخادم
+        توليد الرمز الموقّع
       </button>
 
       <div id="gen-error" class="hidden rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 text-center" role="alert"></div>
@@ -227,7 +225,7 @@
         <div class="inline-block max-w-full p-2.5 bg-white rounded-2xl border shadow-sm" style="border-color: var(--border);">
           <canvas id="final-canvas" class="max-w-full h-auto rounded-lg"></canvas>
         </div>
-        <p id="gen-success-note" class="text-xs font-bold" style="color: var(--teal);">✓ تم توقيع الرمز رقمياً من الخادم</p>
+        <p id="gen-success-note" class="text-xs font-bold" style="color: var(--teal);">✓ تم توقيع الرمز رقمياً</p>
 
         <div class="space-y-1 text-right">
           <label for="cipher-output" class="block text-xs font-extrabold" style="color: var(--navy);">النص الموقّع (متوافق مع تطبيقي المعلم والمدير)</label>
@@ -254,15 +252,18 @@
   </main>
 
   <script>
-    // استبدل هذا الرابط برابط دالة التوقيع الخاصة بك (Cloud Function / Worker / Backend)
-    const SERVER_SIGN_ENDPOINT = "https://YOUR-SIGNING-SERVER/sign-qr";
+    // ضع رابط خادم التوقيع للإنتاج؛ اتركه فارغاً أو على القيمة الافتراضية لاستخدام المحول المحلي (HMAC للتجربة)
+    const SERVER_SIGN_ENDPOINT = "";
+    // يجب أن يطابق DEV_HMAC_SECRET في تطبيق المعلم عند استخدام المحول المحلي
+    const LOCAL_DEV_HMAC_SECRET = "";
+
     const SIGNED_PREFIX = "WADIAA_SIGNED:";
     const AUTHORIZED_GENERATOR_EMAIL = "wadiaawadiaa930@gmail.com";
 
     const STORAGE_SCHOOL_KEY = "wadiaa_gen_school_num_v1";
     const STORAGE_PIN_KEY = "wadiaa_gen_pin_v1";
     const SHARED_SCHOOL_KEY = "wadiaa_fixed_school_num_v1";
-    const SHARED_PIN_KEY = "wadiaa_frozen_pin_v2";
+    const SHARED_PIN_KEY = "wadiaa_frozen_pin_v3";
 
     const schoolInput = document.getElementById("school-num");
     const pinInput = document.getElementById("pin-code");
@@ -374,9 +375,46 @@
       }
     });
 
+    function toBase64UrlFromBytes(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+
+    async function signLocalAdapter({ url, refLabel, schoolNum, pin, sourceEmail }) {
+      if (!LOCAL_DEV_HMAC_SECRET || !window.crypto?.subtle) {
+        return { error: "اضبط SERVER_SIGN_ENDPOINT للإنتاج، أو LOCAL_DEV_HMAC_SECRET للتجربة المحلية." };
+      }
+      const enc = new TextEncoder();
+      const payloadObj = {
+        url,
+        ref: refLabel || "",
+        schoolNum,
+        pin: pin || "",
+        pins: pin ? [pin] : [],
+        sourceEmail,
+        iat: Date.now()
+      };
+      const payloadPart = toBase64UrlFromBytes(enc.encode(JSON.stringify(payloadObj)));
+      const key = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(LOCAL_DEV_HMAC_SECRET),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sigBuffer = await crypto.subtle.sign("HMAC", key, enc.encode(payloadPart));
+      const sigPart = toBase64UrlFromBytes(new Uint8Array(sigBuffer));
+      return {
+        cipher: `${SIGNED_PREFIX}${payloadPart}.${sigPart}`,
+        modeLabel: "موقّع عبر المحوّل المحلي (HMAC-SHA256)"
+      };
+    }
+
     async function requestServerSignedPayload({ url, refLabel, schoolNum, pin, sourceEmail, idToken }) {
-      if (!SERVER_SIGN_ENDPOINT || SERVER_SIGN_ENDPOINT.includes("YOUR-SIGNING-SERVER")) {
-        return { error: "يرجى ضبط رابط خادم التوقيع (SERVER_SIGN_ENDPOINT) أولاً." };
+      const hasServer = Boolean(SERVER_SIGN_ENDPOINT && !SERVER_SIGN_ENDPOINT.includes("YOUR-SIGNING-SERVER"));
+      if (!hasServer) {
+        return signLocalAdapter({ url, refLabel, schoolNum, pin, sourceEmail });
       }
 
       const response = await fetch(SERVER_SIGN_ENDPOINT, {
@@ -390,6 +428,7 @@
           ref: refLabel || "",
           schoolNum,
           pin: pin || "",
+          pins: pin ? [pin] : [],
           sourceEmail
         })
       });
@@ -410,7 +449,7 @@
 
       return {
         cipher: normalizedCipher,
-        modeLabel: data.modeLabel || "موقّع رقمياً من الخادم (HMAC/EdDSA)"
+        modeLabel: data.modeLabel || "موقّع رقمياً من الخادم"
       };
     }
 
@@ -433,15 +472,15 @@
 
     function renderQrWithFallbackLevels(cipherText) {
       if (typeof QRCode !== "function") return null;
-      const levels = [QRCode.CorrectLevel.H, QRCode.CorrectLevel.M, QRCode.CorrectLevel.L];
-      const names = ["H", "M", "L"];
+      const levels = [QRCode.CorrectLevel.M, QRCode.CorrectLevel.L, QRCode.CorrectLevel.H];
+      const names = ["M", "L", "H"];
       for (let i = 0; i < levels.length; i++) {
         try {
           qrcodeSource.innerHTML = "";
           new QRCode(qrcodeSource, {
             text: cipherText,
-            width: 360,
-            height: 360,
+            width: 420,
+            height: 420,
             colorDark: "#000000",
             colorLight: "#ffffff",
             correctLevel: levels[i]
@@ -455,7 +494,7 @@
     function renderFinalCanvas(customText) {
       const qrSource = qrcodeSource.querySelector("canvas") || qrcodeSource.querySelector("img");
       if (!qrSource) return showError("تعذر رسم رمز QR.");
-      const qrSize = 360, padding = 28, text = (customText || "").trim(), textSpace = text ? 64 : 12;
+      const qrSize = 420, padding = 44, text = (customText || "").trim(), textSpace = text ? 68 : 16;
       finalCanvas.width = qrSize + padding * 2;
       finalCanvas.height = qrSize + padding * 2 + textSpace;
       const ctx = finalCanvas.getContext("2d");
@@ -467,7 +506,7 @@
         ctx.font = "bold 28px 'Tajawal', 'Inter', system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(text, finalCanvas.width / 2, padding + qrSize + 30);
+        ctx.fillText(text, finalCanvas.width / 2, padding + qrSize + 32);
       }
       genResult.classList.remove("hidden");
     }
@@ -477,7 +516,7 @@
       isGeneratingQr = true;
       const prevBtnText = generateBtn.textContent;
       generateBtn.disabled = true;
-      generateBtn.textContent = "جاري التوقيع من الخادم...";
+      generateBtn.textContent = "جاري التوقيع...";
       hideError();
 
       try {
@@ -496,11 +535,11 @@
         const refLabel = cleanDigits(labelInput.value);
         labelInput.value = refLabel;
         if (!schoolNum) return showError("يجب إدخال رقم المدرسة أولاً.");
+        if (!pin) return showError("يجب إدخال رقم PIN (مثل 01) ليطابق حساب المعلم.");
 
         const authState = window.__wadiaaGeneratorAuth;
         const sourceEmail = (authState.email || AUTHORIZED_GENERATOR_EMAIL).trim().toLowerCase();
         const idToken = typeof authState.getIdToken === "function" ? await authState.getIdToken() : "";
-        if (!idToken) return showError("تعذر الحصول على رمز جلسة Firebase Auth.");
 
         const built = await requestServerSignedPayload({
           url: finalUrl,
@@ -644,7 +683,6 @@
       showAuthMessage("تم تسجيل الخروج من وديعة QR.", false);
     });
 
-    // التحقق عبر Firebase Auth من البريد الإلكتروني فقط عند الدخول، ثم فتح التوليد مباشرة
     onAuthStateChanged(auth, async (user) => {
       const email = (user?.email || "").trim().toLowerCase();
       if (user && email === REQUIRED_EMAIL) {
