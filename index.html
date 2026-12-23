@@ -82,7 +82,7 @@
         وديعة QR
       </h1>
       <p class="text-xs font-medium mt-1" style="color: var(--muted);">
-        توليد رموز مشفرة متوافقة مع تطبيقي المعلم والمدير
+        توليد رموز موقّعة رقمياً من الخادم ومتوافقة مع تطبيقي المعلم والمدير
       </p>
     </header>
 
@@ -218,7 +218,7 @@
       <button id="generate-btn" type="button" disabled
         class="w-full py-3.5 px-4 rounded-xl text-white font-bold text-sm transition active:scale-[0.98] hover:opacity-95 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         style="background-color: var(--navy);">
-        توليد الرمز المشفّر التلقائي
+        توليد الرمز الموقّع من الخادم
       </button>
 
       <div id="gen-error" class="hidden rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800 text-center" role="alert"></div>
@@ -227,10 +227,10 @@
         <div class="inline-block max-w-full p-2.5 bg-white rounded-2xl border shadow-sm" style="border-color: var(--border);">
           <canvas id="final-canvas" class="max-w-full h-auto rounded-lg"></canvas>
         </div>
-        <p id="gen-success-note" class="text-xs font-bold" style="color: var(--teal);">✓ تم تشفير الرمز تلقائياً للتطبيقين</p>
+        <p id="gen-success-note" class="text-xs font-bold" style="color: var(--teal);">✓ تم توقيع الرمز رقمياً من الخادم</p>
 
         <div class="space-y-1 text-right">
-          <label for="cipher-output" class="block text-xs font-extrabold" style="color: var(--navy);">النص المشفّر (متوافق مع تطبيقي المعلم والمدير)</label>
+          <label for="cipher-output" class="block text-xs font-extrabold" style="color: var(--navy);">النص الموقّع (متوافق مع تطبيقي المعلم والمدير)</label>
           <div class="flex gap-2">
             <input id="cipher-output" type="text" readonly dir="ltr"
               class="w-full px-3 py-2 text-xs rounded-xl border bg-slate-50 text-slate-700 outline-none"
@@ -254,9 +254,9 @@
   </main>
 
   <script>
-    const BASE_KEY = "WADIAA-2026-KEY";
-    const UNIFIED_PREFIX = "WADIAA_UNIFIED:";
-    const ENC_PREFIX = "WADIAA_ENC:";
+    // استبدل هذا الرابط برابط دالة التوقيع الخاصة بك (Cloud Function / Worker / Backend)
+    const SERVER_SIGN_ENDPOINT = "https://YOUR-SIGNING-SERVER/sign-qr";
+    const SIGNED_PREFIX = "WADIAA_SIGNED:";
     const AUTHORIZED_GENERATOR_EMAIL = "wadiaawadiaa930@gmail.com";
 
     const STORAGE_SCHOOL_KEY = "wadiaa_gen_school_num_v1";
@@ -285,7 +285,7 @@
 
     let isFrozen = true;
     let isGeneratingQr = false;
-    window.__wadiaaGeneratorAuth = { ready: false, email: "" };
+    window.__wadiaaGeneratorAuth = { ready: false, email: "", getIdToken: null };
 
     function cleanDigits(val) { return String(val || "").replace(/[^0-9]/g, ""); }
     function showError(message) { genError.textContent = message; genError.classList.remove("hidden"); }
@@ -374,54 +374,43 @@
       }
     });
 
-    function xorBase64EncodeUtf8(rawText, key) {
-      const utf8Bytes = new TextEncoder().encode(rawText);
-      const xoredBytes = new Uint8Array(utf8Bytes.length);
-      for (let i = 0; i < utf8Bytes.length; i++) {
-        xoredBytes[i] = utf8Bytes[i] ^ key.charCodeAt(i % key.length);
-      }
-      let binary = "";
-      for (let i = 0; i < xoredBytes.length; i++) {
-        binary += String.fromCharCode(xoredBytes[i]);
-      }
-      return btoa(binary);
-    }
-
-    function buildAutoDualPayload(url, refLabel, schoolNum, pin, sourceEmail) {
-      const sch = cleanDigits(schoolNum);
-      const p = cleanDigits(pin);
-      if (!sch) return { error: "يجب إدخال رقم المدرسة أولاً." };
-
-      // دمج البريد الإلكتروني المعتمد فقط محلياً داخل التشفير بدون UID وبدون رفع إلى Firebase
-      const baseFields = {
-        url,
-        ref: refLabel || "",
-        schoolNum: sch,
-        school: sch,
-        sourceEmail: String(sourceEmail || "").trim().toLowerCase(),
-        verified: true
-      };
-
-      const directorEnc = xorBase64EncodeUtf8(
-        JSON.stringify({ ...baseFields, scope: "director" }),
-        `${BASE_KEY}:SCHOOL:${sch}`
-      );
-
-      if (!p) {
-        return {
-          cipher: `${ENC_PREFIX}${directorEnc}`,
-          modeLabel: "تلقائي محلي (المدير فقط — أضف PIN لتفعيل طبقة المعلم)"
-        };
+    async function requestServerSignedPayload({ url, refLabel, schoolNum, pin, sourceEmail, idToken }) {
+      if (!SERVER_SIGN_ENDPOINT || SERVER_SIGN_ENDPOINT.includes("YOUR-SIGNING-SERVER")) {
+        return { error: "يرجى ضبط رابط خادم التوقيع (SERVER_SIGN_ENDPOINT) أولاً." };
       }
 
-      const teacherEnc = xorBase64EncodeUtf8(
-        JSON.stringify({ ...baseFields, pin: p, scope: "teacher" }),
-        `${BASE_KEY}:SCHOOL:${sch}:${p}`
-      );
+      const response = await fetch(SERVER_SIGN_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          url,
+          ref: refLabel || "",
+          schoolNum,
+          pin: pin || "",
+          sourceEmail
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        return { error: data.error || `رفض الخادم التوقيع (${response.status}).` };
+      }
+
+      const signedToken = String(data.signedPayload || data.cipher || "").trim();
+      if (!signedToken) {
+        return { error: "لم يُرجع الخادم توقيعاً صالحاً." };
+      }
+
+      const normalizedCipher = signedToken.startsWith(SIGNED_PREFIX)
+        ? signedToken
+        : `${SIGNED_PREFIX}${signedToken}`;
 
       return {
-        cipher: `${UNIFIED_PREFIX}${sch}:${p}:${directorEnc}|${teacherEnc}`,
-        modeLabel: "تلقائي موحد ببصمة البريد المحلية (المعلم + المدير)"
+        cipher: normalizedCipher,
+        modeLabel: data.modeLabel || "موقّع رقمياً من الخادم (HMAC/EdDSA)"
       };
     }
 
@@ -483,12 +472,12 @@
       genResult.classList.remove("hidden");
     }
 
-    generateBtn.addEventListener("click", () => {
+    generateBtn.addEventListener("click", async () => {
       if (isGeneratingQr) return;
       isGeneratingQr = true;
       const prevBtnText = generateBtn.textContent;
       generateBtn.disabled = true;
-      generateBtn.textContent = "جاري التوليد...";
+      generateBtn.textContent = "جاري التوقيع من الخادم...";
       hideError();
 
       try {
@@ -509,13 +498,22 @@
         if (!schoolNum) return showError("يجب إدخال رقم المدرسة أولاً.");
 
         const authState = window.__wadiaaGeneratorAuth;
-        const sourceEmail = authState.email || AUTHORIZED_GENERATOR_EMAIL;
+        const sourceEmail = (authState.email || AUTHORIZED_GENERATOR_EMAIL).trim().toLowerCase();
+        const idToken = typeof authState.getIdToken === "function" ? await authState.getIdToken() : "";
+        if (!idToken) return showError("تعذر الحصول على رمز جلسة Firebase Auth.");
 
-        const built = buildAutoDualPayload(finalUrl, refLabel, schoolNum, pin, sourceEmail);
+        const built = await requestServerSignedPayload({
+          url: finalUrl,
+          refLabel,
+          schoolNum,
+          pin,
+          sourceEmail,
+          idToken
+        });
         if (built.error) return showError(built.error);
 
         const usedLevel = renderQrWithFallbackLevels(built.cipher);
-        if (!usedLevel) return showError("تعذر توليد رمز QR لأن البيانات المشفرة تجاوزت السعة القصوى.");
+        if (!usedLevel) return showError("تعذر توليد رمز QR لأن البيانات الموقّعة تجاوزت السعة القصوى.");
 
         cipherOutput.value = built.cipher;
         genSuccessNote.textContent = `✓ ${built.modeLabel} (مستوى ${usedLevel})`;
@@ -658,12 +656,13 @@
 
         window.__wadiaaGeneratorAuth = {
           ready: true,
-          email: REQUIRED_EMAIL
+          email: REQUIRED_EMAIL,
+          getIdToken: () => user.getIdToken()
         };
         generateBtn.disabled = false;
       } else {
         if (user) { try { await signOut(auth); } catch (_) {} }
-        window.__wadiaaGeneratorAuth = { ready: false, email: "" };
+        window.__wadiaaGeneratorAuth = { ready: false, email: "", getIdToken: null };
         authTopInfo.classList.remove("hidden");
         authForm.classList.remove("hidden");
         authSessionBar.classList.add("hidden");
