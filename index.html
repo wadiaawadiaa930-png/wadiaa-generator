@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WADIAA | مولد وديعة QR الهرمي</title>
+  <title>WADIAA | مولد وديعة QR للتلاميذ</title>
   <meta name="theme-color" content="#0c3559" />
 
   <script src="https://cdn.tailwindcss.com"></script>
@@ -34,25 +34,97 @@
       border-style: dashed !important;
     }
     #qr-source { display: none; }
+
+    .readonly-qr {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      pointer-events: none;
+      cursor: default;
+    }
+
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      background: var(--navy);
+      color: #fff;
+      border: 1.5px solid var(--teal);
+      border-radius: 12px;
+      padding: 9px 16px;
+      font-size: 13px;
+      font-weight: 800;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 9999;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
   </style>
 </head>
 <body class="p-4 sm:p-6 flex justify-center">
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <main class="w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
+  <!-- بوابة تسجيل الدخول للحساب المعتمد فقط -->
+  <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
+    <div class="space-y-1">
+      <h1 class="text-lg font-extrabold" style="color: var(--navy);">تسجيل الدخول — مولد وديعة QR</h1>
+      <p class="text-xs font-bold text-slate-500">مخصص للحساب المعتمد: Wadiaawadiaa930@gmail.com</p>
+    </div>
+
+    <form id="auth-form" class="space-y-3">
+      <div>
+        <label for="auth-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
+        <input id="auth-email" type="email" dir="ltr" required value="Wadiaawadiaa930@gmail.com"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div>
+        <label for="auth-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور</label>
+        <input id="auth-password" type="password" dir="ltr" required placeholder="أدخل كلمة المرور"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <button id="auth-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
+        دخول
+      </button>
+    </form>
+
+    <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
+  </section>
+
+  <!-- التطبيق الرئيسي (يظهر فقط بعد التحقق من البريد المعتمد) -->
+  <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
-        <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — بحث هرمي وتوليد مباشر</h1>
-        <p class="text-xs font-bold text-slate-500">مدرسة ← مدير / معلم (PIN) ← تلميذ (مع توقيع رابط)</p>
+        <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
+        <p class="text-xs font-bold text-slate-500">مدرسة ← PIN (المعلم) ← رقم التلميذ — QR أبيض وأسود مع الاسم</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
         <button id="toggle-lock-btn" type="button" class="text-xs font-extrabold px-3 py-1.5 rounded-lg border bg-slate-50 text-[#0c3559] cursor-pointer" style="border-color: var(--border);">
           تجميد الخانات
         </button>
+
+        <!-- قائمة الترس (الإعدادات وتسجيل الخروج) -->
+        <div class="relative">
+          <button id="settings-gear-btn" type="button" aria-label="الإعدادات" aria-expanded="false"
+            class="w-9 h-9 rounded-lg border bg-slate-50 text-[#0c3559] flex items-center justify-center text-base cursor-pointer hover:bg-slate-100"
+            style="border-color: var(--border);">
+            ⚙️
+          </button>
+          <div id="settings-menu" class="hidden absolute left-0 mt-2 w-60 rounded-xl border bg-white shadow-lg p-2 z-50 space-y-1" style="border-color: var(--border);">
+            <div id="auth-user-email" class="px-3 py-2 text-[11px] font-bold text-slate-500 border-b break-all" style="border-color: var(--border);"></div>
+            <button id="logout-btn" type="button" class="w-full text-right px-3 py-2 rounded-lg text-xs font-extrabold text-rose-700 hover:bg-rose-50 cursor-pointer">
+              تسجيل الخروج
+            </button>
+          </div>
+        </div>
       </div>
     </header>
 
-    <!-- خانات الإدخال المتدرجة -->
     <section class="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <div>
         <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
@@ -61,7 +133,7 @@
       </div>
       <div>
         <label for="pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">2. رقم PIN (المعلم)</label>
-        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="اختياري"
+        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="اختياري (مثال: 1)"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
@@ -71,20 +143,18 @@
       </div>
     </section>
 
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center justify-between gap-2 flex-wrap">
       <button id="search-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
         بحث في Firebase
       </button>
       <span id="status-text" class="text-xs font-bold text-slate-500">أدخل رقم المدرسة للبدء</span>
     </div>
 
-    <!-- نتائج البحث الهرمي -->
     <section id="results-section" class="space-y-2">
-      <h2 class="text-xs font-extrabold text-[#0c3559]">النتائج (اضغط على أي شخص لتوليد كود QR الخاص به):</h2>
+      <h2 class="text-xs font-extrabold text-[#0c3559]">النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):</h2>
       <div id="results-list" class="space-y-2"></div>
     </section>
 
-    <!-- لوحة توليد وتحميل QR للشخص المختار -->
     <section id="qr-panel" class="hidden rounded-2xl border p-4 space-y-3 bg-slate-50" style="border-color: var(--border);">
       <div class="flex items-center justify-between gap-2">
         <div>
@@ -95,9 +165,11 @@
       </div>
 
       <div class="flex flex-col sm:flex-row items-center gap-4">
-        <div class="p-2 bg-white rounded-xl border" style="border-color: var(--border);">
-          <canvas id="qr-canvas" width="240" height="240"></canvas>
+        <div id="qr-container" class="p-3 bg-white rounded-xl border flex flex-col items-center gap-2 shadow-sm readonly-qr" style="border-color: var(--border);">
+          <canvas id="qr-canvas" width="240" height="284"></canvas>
+          <div id="qr-student-name" class="text-sm font-extrabold text-black text-center"></div>
         </div>
+
         <div class="flex-1 w-full space-y-2">
           <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs rounded-xl border bg-white" style="border-color: var(--border);" />
           <div class="grid grid-cols-2 gap-2">
@@ -117,6 +189,7 @@
 
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
     import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -129,22 +202,127 @@
       measurementId: "G-S61JVLKNH1"
     };
 
+    const ALLOWED_EMAIL = "wadiaawadiaa930@gmail.com";
     const TARGET_CARD_BASE = "https://wadiaawadiaa930-png.github.io/wadiaa-server-files/";
-    const WADIAA_SECRET = "wadiaa-qr-secret-2026"; // غيّرها لمفتاحك الخاص واجعله مطابقاً في صفحة العرض
+    const WADIAA_SECRET = "wadiaa-qr-secret-2026";
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
+    const auth = getAuth(app);
     const db = getFirestore(app);
 
     const $ = (id) => document.getElementById(id);
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
+    const normalizePin = (v) => {
+      const d = cleanDigits(v);
+      if (!d) return "";
+      const n = parseInt(d, 10);
+      return Number.isFinite(n) && n >= 1 ? String(n) : "";
+    };
     const normalizeStudentNo = (v) => {
       const n = parseInt(cleanDigits(v), 10);
       return Number.isFinite(n) && n >= 1 ? String(n) : "";
     };
+    const normalizeGender = (val) => {
+      const v = String(val || "").trim().toLowerCase();
+      return ["female", "f", "girl", "أنثى", "انثى", "تلميذة", "بنت"].includes(v) ? "female" : "male";
+    };
+    const safeFileName = (name) =>
+      String(name || "student")
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, "")
+        .replace(/\s+/g, "_") || "student";
 
     let isLocked = false;
     let selectedItem = null;
     let debounceTimer = null;
+
+    const qrContainer = $("qr-container");
+    ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
+      qrContainer.addEventListener(evt, (e) => e.preventDefault());
+    });
+
+    function showToast(msg) {
+      const t = $("toast");
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.remove("show"), 2200);
+    }
+
+    function closeSettingsMenu() {
+      $("settings-menu").classList.add("hidden");
+      $("settings-gear-btn").setAttribute("aria-expanded", "false");
+    }
+
+    $("settings-gear-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = $("settings-menu");
+      const isOpen = !menu.classList.contains("hidden");
+      menu.classList.toggle("hidden", isOpen);
+      $("settings-gear-btn").setAttribute("aria-expanded", String(!isOpen));
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#settings-menu") && !e.target.closest("#settings-gear-btn")) {
+        closeSettingsMenu();
+      }
+    });
+
+    $("logout-btn").addEventListener("click", async () => {
+      closeSettingsMenu();
+      await signOut(auth).catch(() => null);
+      showToast("تم تسجيل الخروج");
+    });
+
+    $("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = String($("auth-email").value || "").trim().toLowerCase();
+      const password = String($("auth-password").value || "");
+      $("auth-status").textContent = "";
+
+      if (email !== ALLOWED_EMAIL) {
+        $("auth-status").textContent = "هذا البريد غير مخول للدخول إلى المولّد.";
+        return;
+      }
+
+      $("auth-submit-btn").disabled = true;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        if (!cred.user.emailVerified) {
+          await signOut(auth);
+          $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
+        }
+      } catch (_) {
+        $("auth-status").textContent = "تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.";
+      } finally {
+        $("auth-submit-btn").disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      const email = String(user?.email || "").trim().toLowerCase();
+      const isAuthorized = Boolean(user && email === ALLOWED_EMAIL && user.emailVerified);
+
+      if (user && !isAuthorized) {
+        await signOut(auth).catch(() => null);
+        $("auth-gate").classList.remove("hidden");
+        $("app-main").classList.add("hidden");
+        $("auth-status").textContent = "الحساب غير معتمد أو غير مؤكد.";
+        return;
+      }
+
+      if (isAuthorized) {
+        $("auth-gate").classList.add("hidden");
+        $("app-main").classList.remove("hidden");
+        $("auth-user-email").textContent = user.email;
+        $("auth-status").textContent = "";
+      } else {
+        closeSettingsMenu();
+        $("app-main").classList.add("hidden");
+        $("auth-gate").classList.remove("hidden");
+      }
+    });
 
     function setLocked(locked) {
       isLocked = locked;
@@ -172,10 +350,10 @@
         ["sign"]
       );
       const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
-      const hex = Array.from(new Uint8Array(sigBuf))
+      return Array.from(new Uint8Array(sigBuf))
         .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-      return hex.slice(0, 16);
+        .join("")
+        .slice(0, 16);
     }
 
     async function buildTargetUrl(item) {
@@ -185,61 +363,91 @@
       if (item.studentNum) base.searchParams.set("student", item.studentNum);
       base.searchParams.set("role", item.roleKey);
       if (item.docId) base.searchParams.set("id", item.docId);
-
-      const sig = await signCardPayload(item);
-      base.searchParams.set("sig", sig);
+      base.searchParams.set("sig", await signCardPayload(item));
       return base.toString();
+    }
+
+    async function drawQrWithLabel(url, studentName) {
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch (_) {}
+      }
+      return new Promise((resolve) => {
+        $("qr-source").innerHTML = "";
+        new QRCode($("qr-source"), {
+          text: url,
+          width: 224,
+          height: 224,
+          colorDark: "#000000",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        const canvas = $("qr-canvas");
+        const ctx = canvas.getContext("2d");
+
+        const tryDraw = (attempt = 0) => {
+          const srcCanvas = $("qr-source").querySelector("canvas");
+          const srcImg = $("qr-source").querySelector("img");
+          const readyCanvas = srcCanvas && srcCanvas.width > 0;
+          const readyImg = srcImg && srcImg.complete && srcImg.naturalWidth > 0;
+
+          if (readyCanvas || readyImg) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const qrSize = 220;
+            const qrX = (canvas.width - qrSize) / 2;
+            const qrY = 10;
+            ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
+
+            ctx.fillStyle = "#000000";
+            ctx.font = "700 17px Tajawal, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(studentName, canvas.width / 2, 256, canvas.width - 20);
+            return resolve();
+          }
+          if (attempt < 12) {
+            setTimeout(() => tryDraw(attempt + 1), 35);
+          } else {
+            resolve();
+          }
+        };
+        tryDraw();
+      });
     }
 
     async function renderQrForItem(item) {
       selectedItem = item;
       const url = await buildTargetUrl(item);
       $("selected-role").textContent = item.roleLabel;
-      $("selected-name").textContent = item.title + (item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : "");
+      $("selected-name").textContent = `${item.title}${item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : ""}`;
+      $("qr-student-name").textContent = item.title;
       $("selected-url").value = url;
-
-      $("qr-source").innerHTML = "";
-      new QRCode($("qr-source"), {
-        text: url,
-        width: 240,
-        height: 240,
-        correctLevel: QRCode.CorrectLevel.M
-      });
-
-      const src = $("qr-source").querySelector("canvas") || $("qr-source").querySelector("img");
-      const canvas = $("qr-canvas");
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (src) ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
-
+      await drawQrWithLabel(url, item.title);
       $("qr-panel").classList.remove("hidden");
     }
 
-    function renderResults(items, highlightPin, highlightStudent) {
+    function renderResults(items, highlightStudent) {
       const container = $("results-list");
       container.innerHTML = "";
 
       if (!items.length) {
-        container.innerHTML = `<div class="text-xs font-bold text-slate-500 p-3 rounded-xl border bg-slate-50">لا توجد نتائج مطابقة في Firebase.</div>`;
+        const empty = document.createElement("div");
+        empty.className = "text-xs font-bold text-slate-500 p-3 rounded-xl border bg-slate-50";
+        empty.textContent = "لا توجد نتائج مطابقة للتلاميذ في Firebase.";
+        container.appendChild(empty);
         return;
       }
 
       const sorted = [...items].sort((a, b) => {
-        const rank = (x) => {
-          if (x.roleKey === "principal") return 0;
-          if (x.roleKey === "teacher" && highlightPin && x.pin === highlightPin) return 1;
-          if (x.roleKey === "teacher") return 2;
-          if (x.roleKey === "student" && highlightStudent && x.studentNum === highlightStudent) return 3;
-          return 4;
-        };
-        return rank(a) - rank(b);
+        const na = parseInt(a.studentNum || "999999", 10);
+        const nb = parseInt(b.studentNum || "999999", 10);
+        return na - nb;
       });
 
       sorted.forEach((item) => {
-        const isMatched =
-          (highlightPin && item.pin === highlightPin && item.roleKey !== "principal") ||
-          (highlightStudent && item.studentNum === highlightStudent);
+        const isMatched = highlightStudent && item.studentNum === highlightStudent;
 
         const btn = document.createElement("button");
         btn.type = "button";
@@ -248,25 +456,37 @@
           (isMatched ? "bg-emerald-50/80 border-emerald-300" : "bg-white hover:bg-slate-50");
         btn.style.borderColor = isMatched ? "#6ee7b7" : "var(--border)";
 
-        btn.innerHTML = `
-          <div>
-            <div class="text-xs font-extrabold text-[#0c3559]">${item.title}</div>
-            <div class="text-[11px] font-bold text-slate-500">
-              ${item.roleLabel} • مدرسة: ${item.schoolNum}
-              ${item.pin ? ` • PIN: ${item.pin}` : ""}
-              ${item.studentNum ? ` • تلميذ: ${item.studentNum}` : ""}
-            </div>
-          </div>
-          <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#0c3559] text-white shrink-0">توليد QR</span>
-        `;
+        const infoWrap = document.createElement("div");
+        const titleEl = document.createElement("div");
+        titleEl.className = "text-xs font-extrabold text-[#0c3559]";
+        titleEl.textContent = item.title;
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "text-[11px] font-bold text-slate-500";
+        const parts = [
+          item.roleLabel,
+          `مدرسة: ${item.schoolNum}`,
+          item.classNum ? `قسم: ${item.classNum}` : "",
+          item.pin ? `PIN: ${item.pin}` : "",
+          item.studentNum ? `تلميذ: ${item.studentNum}` : ""
+        ].filter(Boolean);
+        metaEl.textContent = parts.join(" • ");
+
+        infoWrap.append(titleEl, metaEl);
+
+        const badge = document.createElement("span");
+        badge.className = "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#0c3559] text-white shrink-0";
+        badge.textContent = "توليد QR";
+
+        btn.append(infoWrap, badge);
         btn.addEventListener("click", () => renderQrForItem(item));
         container.appendChild(btn);
       });
     }
 
-    async function runHierarchySearch() {
-      const schoolNum = cleanDigits($("school-input").value);
-      const pin = cleanDigits($("pin-input").value);
+    async function runStudentSearch() {
+      const schoolNum = cleanDigits($("school-input").value).trim();
+      const pin = normalizePin($("pin-input").value);
       const studentNum = normalizeStudentNo($("student-input").value);
 
       if (!schoolNum) {
@@ -275,87 +495,51 @@
         return;
       }
 
-      $("status-text").textContent = "جاري الجلب من Firebase...";
+      $("status-text").textContent = "جاري جلب بيانات التلاميذ من Firebase...";
       const items = [];
       const seen = new Set();
 
       try {
-        // 1) المدراء
-        for (const colName of ["principals", "school_directors"]) {
-          const pSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
-          pSnap?.forEach((d) => {
-            const key = `principal:${d.id}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            const data = d.data() || {};
-            items.push({
-              docId: d.id,
-              roleKey: "principal",
-              roleLabel: "مدير المدرسة",
-              title: data.name || data.fullName || `مدير المدرسة ${schoolNum}`,
-              schoolNum,
-              pin: cleanDigits(data.pin || ""),
-              studentNum: ""
-            });
-          });
-        }
-
-        // 2) المعلمون
-        for (const colName of ["teachers", "school_teachers"]) {
-          const tQuery = pin
-            ? query(collection(db, colName), where("schoolNum", "==", schoolNum), where("teacherPin", "==", pin))
-            : query(collection(db, colName), where("schoolNum", "==", schoolNum));
-          const tSnap = await getDocs(tQuery).catch(() => null);
-          tSnap?.forEach((d) => {
-            const key = `teacher:${d.id}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            const data = d.data() || {};
-            items.push({
-              docId: d.id,
-              roleKey: "teacher",
-              roleLabel: "معلم",
-              title: data.name || data.fullName || `معلم (${cleanDigits(data.teacherPin || pin)})`,
-              schoolNum,
-              pin: cleanDigits(data.teacherPin || data.pin || pin),
-              studentNum: ""
-            });
-          });
-        }
-
-        // 3) التلاميذ
         for (const colName of ["parent_cards", "students"]) {
           const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
           sSnap?.forEach((d) => {
             const key = `student:${d.id}`;
             if (seen.has(key)) return;
-            seen.add(key);
             const data = d.data() || {};
-            const docPin = cleanDigits(data.teacherPin || data.pin || "");
+            if (data.emailVerified === false) return;
+
+            const docPin = normalizePin(data.teacherPin || data.pin || "");
             const docStudent = normalizeStudentNo(data.studentNum ?? data.studentNumber ?? "");
-            if (pin && docPin && docPin !== pin) return;
+            if (!docStudent) return;
+            if (pin && docPin !== pin) return;
             if (studentNum && docStudent !== studentNum) return;
 
-            const name = [data.student?.firstName, data.student?.lastName].filter(Boolean).join(" ").trim()
-              || data.fullName || `تلميذ رقم ${docStudent || "1"}`;
+            seen.add(key);
+            const gender = normalizeGender(data.student?.gender ?? data.gender ?? "male");
+            const firstName = (data.student?.firstName || "").trim();
+            const lastName = (data.student?.lastName || "").trim();
+            const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
+              || (data.fullName || "").trim()
+              || `تلميذ رقم ${docStudent}`;
+
             items.push({
               docId: d.id,
               roleKey: "student",
-              roleLabel: "تلميذ",
-              title: name,
+              roleLabel: gender === "female" ? "تلميذة" : "تلميذ",
+              title: fullName,
               schoolNum,
+              classNum: data.classNum || data.student?.classNum || "",
               pin: docPin,
               studentNum: docStudent
             });
           });
         }
 
-        renderResults(items, pin, studentNum);
-        $("status-text").textContent = `تم العثور على ${items.length} نتيجة`;
+        renderResults(items, studentNum);
+        $("status-text").textContent = `تم العثور على ${items.length} تلميذ`;
 
-        const exactStudents = items.filter((x) => x.roleKey === "student" && studentNum && x.studentNum === studentNum);
-        if (exactStudents.length === 1) await renderQrForItem(exactStudents[0]);
-      } catch (err) {
+        if (items.length === 1) await renderQrForItem(items[0]);
+      } catch (_) {
         $("status-text").textContent = "خطأ في الاتصال بـ Firebase";
       }
     }
@@ -364,17 +548,28 @@
       inp.addEventListener("input", () => {
         inp.value = cleanDigits(inp.value);
         clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(runHierarchySearch, 300);
+        debounceTimer = setTimeout(runStudentSearch, 300);
+      });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(debounceTimer);
+          runStudentSearch();
+        }
       });
     });
 
-    $("search-btn").addEventListener("click", runHierarchySearch);
+    $("search-btn").addEventListener("click", runStudentSearch);
     $("close-qr-btn").addEventListener("click", () => $("qr-panel").classList.add("hidden"));
 
     $("copy-url-btn").addEventListener("click", async () => {
       const val = $("selected-url").value;
       if (!val) return;
-      try { await navigator.clipboard.writeText(val); } catch (_) {}
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast("تم نسخ الرابط");
+      } catch (_) {
+        showToast("تعذر النسخ التلقائي");
+      }
     });
 
     $("download-qr-btn").addEventListener("click", () => {
@@ -384,9 +579,10 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `wadiaa-${selectedItem.roleKey}-${selectedItem.studentNum || selectedItem.pin || selectedItem.schoolNum}.png`;
+        a.download = `wadiaa-${safeFileName(selectedItem.title)}-${selectedItem.studentNum || selectedItem.schoolNum}.png`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("تم تحميل صورة QR");
       });
     });
   </script>
