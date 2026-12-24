@@ -100,7 +100,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p class="text-xs font-bold text-slate-500">مدرسة ← PIN (المعلم) ← رقم التلميذ — QR أبيض وأسود مع الاسم</p>
+        <p class="text-xs font-bold text-slate-500">مدرسة ← PIN (المعلم) ← رقم التلميذ — QR أبيض وأسود مع الاسم وبريد ولي الأمر</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -160,6 +160,7 @@
         <div>
           <div id="selected-role" class="text-[11px] font-extrabold text-[#0b8a74]"></div>
           <div id="selected-name" class="text-base font-extrabold text-[#0c3559]"></div>
+          <div id="selected-parent-email" class="text-[11px] font-bold text-slate-500" dir="ltr"></div>
         </div>
         <button id="close-qr-btn" type="button" class="text-xs font-bold px-2.5 py-1 rounded-lg border bg-white cursor-pointer">إغلاق</button>
       </div>
@@ -226,6 +227,7 @@
       const v = String(val || "").trim().toLowerCase();
       return ["female", "f", "girl", "أنثى", "انثى", "تلميذة", "بنت"].includes(v) ? "female" : "male";
     };
+    const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
     const safeFileName = (name) =>
       String(name || "student")
         .trim()
@@ -277,7 +279,7 @@
 
     $("auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = String($("auth-email").value || "").trim().toLowerCase();
+      const email = normalizeEmail($("auth-email").value);
       const password = String($("auth-password").value || "");
       $("auth-status").textContent = "";
 
@@ -301,7 +303,7 @@
     });
 
     onAuthStateChanged(auth, async (user) => {
-      const email = String(user?.email || "").trim().toLowerCase();
+      const email = normalizeEmail(user?.email);
       const isAuthorized = Boolean(user && email === ALLOWED_EMAIL && user.emailVerified);
 
       if (user && !isAuthorized) {
@@ -340,7 +342,7 @@
     $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
 
     async function signCardPayload(item) {
-      const payload = `${item.roleKey}|${item.schoolNum}|${item.pin || ""}|${item.studentNum || ""}|${item.docId || ""}`;
+      const payload = `${item.roleKey}|${item.schoolNum}|${item.pin || ""}|${item.studentNum || ""}|${item.parentEmail || ""}|${item.docId || ""}`;
       const enc = new TextEncoder();
       const key = await crypto.subtle.importKey(
         "raw",
@@ -358,9 +360,12 @@
 
     async function buildTargetUrl(item) {
       const base = new URL(TARGET_CARD_BASE);
+      base.searchParams.set("mode", "attendance_alarm");
       base.searchParams.set("school", item.schoolNum);
       if (item.pin) base.searchParams.set("pin", item.pin);
       if (item.studentNum) base.searchParams.set("student", item.studentNum);
+      base.searchParams.set("studentName", item.title);
+      if (item.parentEmail) base.searchParams.set("parentEmail", item.parentEmail);
       base.searchParams.set("role", item.roleKey);
       if (item.docId) base.searchParams.set("id", item.docId);
       base.searchParams.set("sig", await signCardPayload(item));
@@ -422,6 +427,7 @@
       const url = await buildTargetUrl(item);
       $("selected-role").textContent = item.roleLabel;
       $("selected-name").textContent = `${item.title}${item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : ""}`;
+      $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
       $("qr-student-name").textContent = item.title;
       $("selected-url").value = url;
       await drawQrWithLabel(url, item.title);
@@ -468,7 +474,8 @@
           `مدرسة: ${item.schoolNum}`,
           item.classNum ? `قسم: ${item.classNum}` : "",
           item.pin ? `PIN: ${item.pin}` : "",
-          item.studentNum ? `تلميذ: ${item.studentNum}` : ""
+          item.studentNum ? `تلميذ: ${item.studentNum}` : "",
+          item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : ""
         ].filter(Boolean);
         metaEl.textContent = parts.join(" • ");
 
@@ -522,6 +529,14 @@
               || (data.fullName || "").trim()
               || `تلميذ رقم ${docStudent}`;
 
+            const parentEmail = normalizeEmail(
+              data.parentEmail
+              || data.parent_email
+              || data.guardianEmail
+              || data.parent?.email
+              || ""
+            );
+
             items.push({
               docId: d.id,
               roleKey: "student",
@@ -530,7 +545,8 @@
               schoolNum,
               classNum: data.classNum || data.student?.classNum || "",
               pin: docPin,
-              studentNum: docStudent
+              studentNum: docStudent,
+              parentEmail
             });
           });
         }
