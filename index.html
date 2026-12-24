@@ -42,7 +42,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — بحث هرمي وتوليد مباشر</h1>
-        <p class="text-xs font-bold text-slate-500">مدرسة ← مدير / معلم (PIN) ← تلميذ</p>
+        <p class="text-xs font-bold text-slate-500">مدرسة ← مدير / معلم (PIN) ← تلميذ (مع توقيع رابط)</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -129,6 +129,9 @@
       measurementId: "G-S61JVLKNH1"
     };
 
+    const TARGET_CARD_BASE = "https://wadiaawadiaa930-png.github.io/wadiaa-server-files/";
+    const WADIAA_SECRET = "wadiaa-qr-secret-2026"; // غيّرها لمفتاحك الخاص واجعله مطابقاً في صفحة العرض
+
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const db = getFirestore(app);
 
@@ -158,19 +161,39 @@
 
     $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
 
-    function buildTargetUrl(item) {
-      const base = new URL(window.location.href);
+    async function signCardPayload(item) {
+      const payload = `${item.roleKey}|${item.schoolNum}|${item.pin || ""}|${item.studentNum || ""}|${item.docId || ""}`;
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(WADIAA_SECRET),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
+      const hex = Array.from(new Uint8Array(sigBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return hex.slice(0, 16);
+    }
+
+    async function buildTargetUrl(item) {
+      const base = new URL(TARGET_CARD_BASE);
       base.searchParams.set("school", item.schoolNum);
       if (item.pin) base.searchParams.set("pin", item.pin);
       if (item.studentNum) base.searchParams.set("student", item.studentNum);
       base.searchParams.set("role", item.roleKey);
       if (item.docId) base.searchParams.set("id", item.docId);
+
+      const sig = await signCardPayload(item);
+      base.searchParams.set("sig", sig);
       return base.toString();
     }
 
-    function renderQrForItem(item) {
+    async function renderQrForItem(item) {
       selectedItem = item;
-      const url = buildTargetUrl(item);
+      const url = await buildTargetUrl(item);
       $("selected-role").textContent = item.roleLabel;
       $("selected-name").textContent = item.title + (item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : "");
       $("selected-url").value = url;
@@ -202,7 +225,6 @@
         return;
       }
 
-      // ترتيب: المدير أولاً، ثم المعلم المطابق للـ PIN، ثم بقية المعلمين، ثم التلاميذ
       const sorted = [...items].sort((a, b) => {
         const rank = (x) => {
           if (x.roleKey === "principal") return 0;
@@ -255,45 +277,59 @@
 
       $("status-text").textContent = "جاري الجلب من Firebase...";
       const items = [];
+      const seen = new Set();
 
       try {
-        // 1) المدراء (يظهرون أولاً)
-        const pSnap = await getDocs(query(collection(db, "principals"), where("schoolNum", "==", schoolNum))).catch(() => null);
-        pSnap?.forEach((d) => {
-          const data = d.data() || {};
-          items.push({
-            docId: d.id,
-            roleKey: "principal",
-            roleLabel: "مدير المدرسة",
-            title: data.name || data.fullName || `مدير المدرسة ${schoolNum}`,
-            schoolNum,
-            pin: cleanDigits(data.pin || ""),
-            studentNum: ""
+        // 1) المدراء
+        for (const colName of ["principals", "school_directors"]) {
+          const pSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
+          pSnap?.forEach((d) => {
+            const key = `principal:${d.id}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            const data = d.data() || {};
+            items.push({
+              docId: d.id,
+              roleKey: "principal",
+              roleLabel: "مدير المدرسة",
+              title: data.name || data.fullName || `مدير المدرسة ${schoolNum}`,
+              schoolNum,
+              pin: cleanDigits(data.pin || ""),
+              studentNum: ""
+            });
           });
-        });
+        }
 
-        // 2) المعلمون (حسب المدرسة أو المدرسة + PIN)
-        const tQuery = pin
-          ? query(collection(db, "teachers"), where("schoolNum", "==", schoolNum), where("teacherPin", "==", pin))
-          : query(collection(db, "teachers"), where("schoolNum", "==", schoolNum));
-        const tSnap = await getDocs(tQuery).catch(() => null);
-        tSnap?.forEach((d) => {
-          const data = d.data() || {};
-          items.push({
-            docId: d.id,
-            roleKey: "teacher",
-            roleLabel: "معلم",
-            title: data.name || data.fullName || `معلم (${cleanDigits(data.teacherPin || pin)})`,
-            schoolNum,
-            pin: cleanDigits(data.teacherPin || data.pin || pin),
-            studentNum: ""
+        // 2) المعلمون
+        for (const colName of ["teachers", "school_teachers"]) {
+          const tQuery = pin
+            ? query(collection(db, colName), where("schoolNum", "==", schoolNum), where("teacherPin", "==", pin))
+            : query(collection(db, colName), where("schoolNum", "==", schoolNum));
+          const tSnap = await getDocs(tQuery).catch(() => null);
+          tSnap?.forEach((d) => {
+            const key = `teacher:${d.id}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            const data = d.data() || {};
+            items.push({
+              docId: d.id,
+              roleKey: "teacher",
+              roleLabel: "معلم",
+              title: data.name || data.fullName || `معلم (${cleanDigits(data.teacherPin || pin)})`,
+              schoolNum,
+              pin: cleanDigits(data.teacherPin || data.pin || pin),
+              studentNum: ""
+            });
           });
-        });
+        }
 
-        // 3) التلاميذ (في parent_cards / students)
+        // 3) التلاميذ
         for (const colName of ["parent_cards", "students"]) {
           const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
           sSnap?.forEach((d) => {
+            const key = `student:${d.id}`;
+            if (seen.has(key)) return;
+            seen.add(key);
             const data = d.data() || {};
             const docPin = cleanDigits(data.teacherPin || data.pin || "");
             const docStudent = normalizeStudentNo(data.studentNum ?? data.studentNumber ?? "");
@@ -317,9 +353,8 @@
         renderResults(items, pin, studentNum);
         $("status-text").textContent = `تم العثور على ${items.length} نتيجة`;
 
-        // إذا تم تحديد رقم التلميذ بدقة ووجدنا تلميذاً واحداً، نجهز QR له تلقائياً
         const exactStudents = items.filter((x) => x.roleKey === "student" && studentNum && x.studentNum === studentNum);
-        if (exactStudents.length === 1) renderQrForItem(exactStudents[0]);
+        if (exactStudents.length === 1) await renderQrForItem(exactStudents[0]);
       } catch (err) {
         $("status-text").textContent = "خطأ في الاتصال بـ Firebase";
       }
