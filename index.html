@@ -100,7 +100,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p class="text-xs font-bold text-slate-500">مدرسة ← PIN (المعلم) ← رقم التلميذ — QR أبيض وأسود مع الاسم وبريد ولي الأمر</p>
+        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — لا يظهر أي رابط أو اسم خارج التطبيقات المعتمدة</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -172,13 +172,13 @@
         </div>
 
         <div class="flex-1 w-full space-y-2">
-          <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs rounded-xl border bg-white" style="border-color: var(--border);" />
+          <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs font-mono rounded-xl border bg-white" style="border-color: var(--border);" />
           <div class="grid grid-cols-2 gap-2">
             <button id="download-qr-btn" type="button" class="py-2.5 px-3 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
               تحميل PNG
             </button>
             <button id="copy-url-btn" type="button" class="py-2.5 px-3 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-              نسخ الرابط
+              نسخ الشيفرة الرقمية
             </button>
           </div>
         </div>
@@ -204,8 +204,9 @@
     };
 
     const ALLOWED_EMAIL = "wadiaawadiaa930@gmail.com";
-    const TARGET_CARD_BASE = "https://wadiaawadiaa930-png.github.io/wadiaa-server-files/";
-    const WADIAA_SECRET = "wadiaa-qr-secret-2026";
+    const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
+    const AES_SALT = "WADIAA_SALT_V1";
+    const NUMERIC_HEADER = "9"; // بادئة رقمية فقط (تمنع فقدان الأصفار البادئة)
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
@@ -341,45 +342,66 @@
 
     $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
 
-    async function signCardPayload(item) {
-      const payload = `${item.roleKey}|${item.schoolNum}|${item.pin || ""}|${item.studentNum || ""}|${item.parentEmail || ""}|${item.docId || ""}`;
+    // تحويل البايتات إلى أرقام فقط (كل بايت = 3 أرقام من 000 إلى 255)
+    function bytesToDigits(bytes) {
+      let out = NUMERIC_HEADER;
+      for (let i = 0; i < bytes.length; i++) {
+        out += String(bytes[i]).padStart(3, "0");
+      }
+      return out;
+    }
+
+    async function deriveAesKey(schoolNum, authorizedEmail) {
       const enc = new TextEncoder();
-      const key = await crypto.subtle.importKey(
-        "raw",
-        enc.encode(WADIAA_SECRET),
-        { name: "HMAC", hash: "SHA-256" },
+      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${normalizeEmail(authorizedEmail)}`;
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: enc.encode(AES_SALT), iterations: 120000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
         false,
-        ["sign"]
+        ["encrypt"]
       );
-      const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payload));
-      return Array.from(new Uint8Array(sigBuf))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("")
-        .slice(0, 16);
     }
 
-    async function buildTargetUrl(item) {
-      const base = new URL(TARGET_CARD_BASE);
-      base.searchParams.set("mode", "attendance_alarm");
-      base.searchParams.set("school", item.schoolNum);
-      if (item.pin) base.searchParams.set("pin", item.pin);
-      if (item.studentNum) base.searchParams.set("student", item.studentNum);
-      base.searchParams.set("studentName", item.title);
-      if (item.parentEmail) base.searchParams.set("parentEmail", item.parentEmail);
-      base.searchParams.set("role", item.roleKey);
-      if (item.docId) base.searchParams.set("id", item.docId);
-      base.searchParams.set("sig", await signCardPayload(item));
-      return base.toString();
+    // بناء شيفرة رقمية بحتة مشفرة بـ AES-256-GCM (بدون أي رابط أو حروف)
+    async function buildNumericEncryptedPayload(item) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(item.schoolNum, ALLOWED_EMAIL);
+      const record = {
+        s: cleanDigits(item.schoolNum),
+        p: normalizePin(item.pin),
+        n: normalizeStudentNo(item.studentNum),
+        t: item.title,
+        e: normalizeEmail(item.parentEmail),
+        r: item.roleKey,
+        i: item.docId || ""
+      };
+      const plainBytes = new TextEncoder().encode(JSON.stringify(record));
+      const cipherBuf = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: iv },
+        key,
+        plainBytes
+      );
+      const cipherBytes = new Uint8Array(cipherBuf);
+
+      // تنسيق البايتات: [1 بايت طول IV] + [IV] + [Ciphertext + Tag]
+      const packed = new Uint8Array(1 + iv.length + cipherBytes.length);
+      packed[0] = iv.length;
+      packed.set(iv, 1);
+      packed.set(cipherBytes, 1 + iv.length);
+
+      return bytesToDigits(packed);
     }
 
-    async function drawQrWithLabel(url, studentName) {
+    async function drawQrWithLabel(numericCipher, studentName) {
       if (document.fonts && document.fonts.ready) {
         try { await document.fonts.ready; } catch (_) {}
       }
       return new Promise((resolve) => {
         $("qr-source").innerHTML = "";
         new QRCode($("qr-source"), {
-          text: url,
+          text: numericCipher,
           width: 224,
           height: 224,
           colorDark: "#000000",
@@ -424,13 +446,13 @@
 
     async function renderQrForItem(item) {
       selectedItem = item;
-      const url = await buildTargetUrl(item);
+      const numericCipher = await buildNumericEncryptedPayload(item);
       $("selected-role").textContent = item.roleLabel;
       $("selected-name").textContent = `${item.title}${item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : ""}`;
       $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
       $("qr-student-name").textContent = item.title;
-      $("selected-url").value = url;
-      await drawQrWithLabel(url, item.title);
+      $("selected-url").value = numericCipher;
+      await drawQrWithLabel(numericCipher, item.title);
       $("qr-panel").classList.remove("hidden");
     }
 
@@ -582,7 +604,7 @@
       if (!val) return;
       try {
         await navigator.clipboard.writeText(val);
-        showToast("تم نسخ الرابط");
+        showToast("تم نسخ الشيفرة الرقمية");
       } catch (_) {
         showToast("تعذر النسخ التلقائي");
       }
