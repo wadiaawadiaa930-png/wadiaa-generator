@@ -218,7 +218,7 @@
     </section>
 
     <section id="batch-controls" class="hidden space-y-3 rounded-2xl border p-4 bg-slate-50" style="border-color: var(--border);">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
           <label for="batch-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
           <input id="batch-school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
@@ -232,6 +232,11 @@
         <div>
           <label for="batch-class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. المستوى / القسم (اختياري)</label>
           <input id="batch-class-input" type="text" dir="auto" placeholder="مثال: 5AP1"
+            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
+        </div>
+        <div>
+          <label for="batch-student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">4. رقم التلميذ (اختياري)</label>
+          <input id="batch-student-input" type="text" inputmode="numeric" dir="ltr" placeholder="تلميذ معين أو الكل"
             class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
         </div>
       </div>
@@ -255,7 +260,7 @@
     </div>
 
     <section id="results-section" class="space-y-2">
-      <h2 class="text-xs font-extrabold text-[#0c3559]">النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):</h2>
+      <h2 id="results-heading" class="text-xs font-extrabold text-[#0c3559]">النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):</h2>
       <div id="results-list" class="space-y-2"></div>
     </section>
 
@@ -497,8 +502,11 @@
       }
     });
 
-    onAuthStateChanged(auth, () => {
+    onAuthStateChanged(auth, (user) => {
       syncScreens();
+      if (user && cleanDigits($("school-input").value || $("batch-school-input").value)) {
+        runStudentSearch();
+      }
     });
 
     syncScreens();
@@ -526,7 +534,20 @@
       showToast("تم تسجيل الخروج");
     });
 
+    function syncSharedFilters(sourceMode) {
+      if (sourceMode === "individual") {
+        $("batch-school-input").value = $("school-input").value;
+        $("batch-pin-input").value = $("pin-input").value;
+        $("batch-class-input").value = $("class-input").value;
+      } else {
+        $("school-input").value = $("batch-school-input").value;
+        $("pin-input").value = $("batch-pin-input").value;
+        $("class-input").value = $("batch-class-input").value;
+      }
+    }
+
     function setMode(nextMode) {
+      syncSharedFilters(mode);
       mode = nextMode;
       const isInd = mode === "individual";
       $("tab-individual").className = isInd
@@ -538,7 +559,9 @@
 
       $("individual-controls").classList.toggle("hidden", !isInd);
       $("batch-controls").classList.toggle("hidden", isInd);
-      if (!isInd) $("qr-panel").classList.add("hidden");
+      $("results-heading").textContent = isInd
+        ? "النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):"
+        : "ملفات التلاميذ المطابقة في الجماعي (تُشمل في التحميل والطباعة):";
       runStudentSearch();
     }
 
@@ -549,7 +572,7 @@
       isLocked = locked;
       [
         $("school-input"), $("pin-input"), $("class-input"), $("student-input"),
-        $("batch-school-input"), $("batch-pin-input"), $("batch-class-input")
+        $("batch-school-input"), $("batch-pin-input"), $("batch-class-input"), $("batch-student-input")
       ].forEach((inp) => {
         inp.readOnly = locked;
         inp.classList.toggle("locked-input", locked);
@@ -772,7 +795,7 @@
           schoolNum: cleanDigits($("batch-school-input").value).trim(),
           pin: normalizePin($("batch-pin-input").value),
           classFilter: normalizeClassNum($("batch-class-input").value),
-          studentNum: ""
+          studentNum: normalizeStudentNo($("batch-student-input").value)
         };
       }
       return {
@@ -852,7 +875,13 @@
         }
 
         renderResults(items, studentNum);
-        $("status-text").textContent = `تم العثور على ${items.length} تلميذ`;
+        const filterSummary = [
+          `مدرسة ${schoolNum}`,
+          pin ? `PIN ${pin}` : "",
+          classFilter ? `مستوى ${classFilter}` : "",
+          studentNum ? `تلميذ ${studentNum}` : ""
+        ].filter(Boolean).join(" • ");
+        $("status-text").textContent = `تم العثور على ${items.length} تلميذ (${filterSummary})`;
 
         if (mode === "individual" && items.length === 1) {
           await renderQrForItem(items[0]);
@@ -868,7 +897,7 @@
         inp.addEventListener("input", () => {
           if (digitsOnlyIds.includes(id)) inp.value = cleanDigits(inp.value);
           clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(runStudentSearch, 300);
+          debounceTimer = setTimeout(runStudentSearch, 250);
         });
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
@@ -880,8 +909,14 @@
     }
 
     bindFilterInputs(
-      ["school-input", "pin-input", "class-input", "student-input", "batch-school-input", "batch-pin-input", "batch-class-input"],
-      ["school-input", "pin-input", "student-input", "batch-school-input", "batch-pin-input"]
+      [
+        "school-input", "pin-input", "class-input", "student-input",
+        "batch-school-input", "batch-pin-input", "batch-class-input", "batch-student-input"
+      ],
+      [
+        "school-input", "pin-input", "student-input",
+        "batch-school-input", "batch-pin-input", "batch-student-input"
+      ]
     );
 
     $("search-btn").addEventListener("click", runStudentSearch);
@@ -931,9 +966,7 @@
     });
 
     async function ensureBatchItems() {
-      if (!lastResults.length) {
-        await runStudentSearch();
-      }
+      await runStudentSearch();
       return lastResults;
     }
 
