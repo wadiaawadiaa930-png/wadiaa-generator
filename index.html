@@ -16,9 +16,7 @@
     :root {
       --navy: #0c3559;
       --teal: #0b8a74;
-      --amber: #e39e2b;
       --bg: #f4f7fa;
-      --card: #ffffff;
       --border: #d9e2ec;
     }
     body {
@@ -90,20 +88,40 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    /* مقاس متوازن لطباعة بطاقة PVC (CR80: 85.6mm x 54mm) مع مربع QR متوسط */
     @media print {
-      @page { margin: 8mm; }
-      body { background: #fff !important; padding: 0 !important; display: block !important; }
-      #teacher-reader-gate, #auth-gate, #account-gate, header, #mode-tabs, #individual-controls, #batch-controls, #search-bar, #results-section, #qr-panel, .toast { display: none !important; }
-      #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; }
-      #print-sheet { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
-      .print-card { break-inside: avoid; page-break-inside: avoid; padding: 4px; text-align: center; }
+      @page { size: 85.6mm 54mm; margin: 0; }
+      body { background: #fff !important; padding: 0 !important; margin: 0 !important; display: block !important; }
+      #teacher-reader-gate, #auth-gate, #account-gate, header, #mode-tabs, #individual-controls, #batch-controls, #results-section, #qr-panel, .toast { display: none !important; }
+      #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      #print-sheet {
+        display: flex !important;
+        align-items: center;
+        justify-content: center;
+        width: 85.6mm;
+        height: 54mm;
+      }
+      .print-card {
+        width: 34mm;
+        height: 41mm;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        break-inside: avoid;
+        page-break-after: always;
+      }
+      .print-card img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
     }
   </style>
 </head>
 <body class="p-4 sm:p-6 flex justify-center">
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- وضع قراءة المعلم (يظهر عند مسح كود QR عبر الرابط أو إدخال الشيفرة) -->
+  <!-- وضع قراءة المعلم -->
   <section id="teacher-reader-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="border-b pb-3" style="border-color: var(--border);">
       <div class="flex items-center justify-between gap-2">
@@ -130,7 +148,7 @@
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="reader-cipher-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">الشيفرة الرقمية (تُملأ تلقائياً أو تُلصق من QR)</label>
+        <label for="reader-cipher-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">الشيفرة الرقمية</label>
         <input id="reader-cipher-input" type="text" inputmode="numeric" dir="ltr" required placeholder="9..."
           class="w-full px-3 py-2.5 text-xs font-mono rounded-xl border outline-none bg-slate-50" style="border-color: var(--border);" />
       </div>
@@ -145,7 +163,7 @@
       <div class="text-center space-y-1">
         <div id="reader-role" class="text-[11px] font-extrabold text-[#0b8a74]"></div>
         <div id="reader-student-name" class="text-xl font-extrabold text-[#0c3559]">—</div>
-        <div id="reader-student-meta" class="text-xs font-bold text-slate-500" dir="ltr">—</div>
+        <div id="reader-student-meta" class="text-xs font-bold text-slate-500">—</div>
       </div>
 
       <div id="reader-suspended-box" class="hidden rounded-xl border border-rose-300 bg-rose-50 p-3 text-center text-xs font-extrabold text-rose-800">
@@ -164,7 +182,7 @@
   <!-- بوابة كلمة السر الداخلية للأدمن -->
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
-      <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — مولد وديعة QR</h1>
+      <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — وديعة QR</h1>
       <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح واجهة تسجيل الدخول للأدمن</p>
     </div>
 
@@ -182,12 +200,12 @@
     <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
   </section>
 
-  <!-- بوابة حساب الأدمن -->
+  <!-- بوابة حساب الأدمن (إلزامية قبل فتح المولد) -->
   <section id="account-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border);">
       <div>
-        <h2 class="text-lg font-extrabold" style="color: var(--navy);">حساب الإدارة (Admin)</h2>
-        <p class="text-xs font-bold text-slate-500">الدخول متاح فقط للإيميلات المسجلة كأدمن</p>
+        <h2 class="text-lg font-extrabold" style="color: var(--navy);">دخول الأدمن</h2>
+        <p class="text-xs font-bold text-slate-500">الدخول متاح فقط لحساب الأدمن المعتمد</p>
       </div>
       <button id="back-to-pass-btn" type="button" class="text-xs font-extrabold px-2.5 py-1.5 rounded-lg border bg-slate-50 text-slate-700 cursor-pointer" style="border-color: var(--border);">
         قفل
@@ -196,7 +214,7 @@
 
     <form id="admin-login-form" class="space-y-3" autocomplete="off">
       <div>
-        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني للأدمن</label>
+        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
         <input id="login-email" type="email" dir="ltr" required placeholder="admin@example.com"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
@@ -217,13 +235,12 @@
   <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
-        <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p id="admin-session-info" class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — فردي وجماعي</p>
+        <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR</h1>
       </div>
       <div class="flex items-center gap-2">
-        <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
+        <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح</span>
         <button id="toggle-lock-btn" type="button" class="text-xs font-extrabold px-3 py-1.5 rounded-lg border bg-slate-50 text-[#0c3559] cursor-pointer" style="border-color: var(--border);">
-          تجميد الخانات
+          تجميد
         </button>
 
         <div class="relative">
@@ -243,32 +260,32 @@
 
     <div id="mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
       <button id="tab-individual" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white">
-        👤 خانة الفردي
+        👤 فردي
       </button>
       <button id="tab-batch" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white">
-        👥 خانة الجماعي
+        👥 جماعي
       </button>
     </div>
 
     <section id="individual-controls" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       <div>
-        <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
-        <input id="school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
+        <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم المدرسة</label>
+        <input id="school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020" enterkeyhint="go"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">2. رقم PIN (المعلم)</label>
-        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="اختياري (مثال: 1)"
+        <label for="pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم PIN</label>
+        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1" enterkeyhint="go"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. المستوى / القسم</label>
-        <input id="class-input" type="text" dir="auto" placeholder="اختياري (مثال: 5AP1)"
+        <label for="class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">المستوى الدراسي</label>
+        <input id="class-input" type="text" dir="auto" placeholder="مثال: 5AP1" enterkeyhint="go"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">4. رقم التلميذ</label>
-        <input id="student-input" type="text" inputmode="numeric" dir="ltr" placeholder="1, 2, 3..."
+        <label for="student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم التلميذ</label>
+        <input id="student-input" type="text" inputmode="numeric" dir="ltr" placeholder="1, 2, 3..." enterkeyhint="go"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
     </section>
@@ -276,47 +293,39 @@
     <section id="batch-controls" class="hidden space-y-3 rounded-2xl border p-4 bg-slate-50" style="border-color: var(--border);">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
-          <label for="batch-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
-          <input id="batch-school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
+          <label for="batch-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم المدرسة</label>
+          <input id="batch-school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020" enterkeyhint="go"
             class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
         </div>
         <div>
-          <label for="batch-pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">2. رقم PIN (اختياري)</label>
-          <input id="batch-pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="كل المعلمين إذا تُرك فارغاً"
+          <label for="batch-pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم PIN</label>
+          <input id="batch-pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="الكل" enterkeyhint="go"
             class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
         </div>
         <div>
-          <label for="batch-class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. المستوى / القسم (اختياري)</label>
-          <input id="batch-class-input" type="text" dir="auto" placeholder="مثال: 5AP1"
+          <label for="batch-class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">المستوى الدراسي</label>
+          <input id="batch-class-input" type="text" dir="auto" placeholder="مثال: 5AP1" enterkeyhint="go"
             class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
         </div>
         <div>
-          <label for="batch-student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">4. رقم التلميذ (اختياري)</label>
-          <input id="batch-student-input" type="text" inputmode="numeric" dir="ltr" placeholder="تلميذ معين أو الكل"
+          <label for="batch-student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم التلميذ</label>
+          <input id="batch-student-input" type="text" inputmode="numeric" dir="ltr" placeholder="الكل" enterkeyhint="go"
             class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
         <button id="batch-download-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-          ⬇️ حفظ كل QR جماعي (PNG)
+          ⬇️ حفظ كل QR (PNG)
         </button>
         <button id="batch-print-btn" type="button" class="px-4 py-2.5 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-          🖨️ طباعة مربعات QR (A4 / PDF)
+          🖨️ طباعة PVC
         </button>
         <span id="batch-progress" class="text-xs font-bold text-slate-600"></span>
       </div>
     </section>
 
-    <div id="search-bar" class="flex items-center justify-between gap-2 flex-wrap">
-      <button id="search-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        بحث في Firebase
-      </button>
-      <span id="status-text" class="text-xs font-bold text-slate-500">أدخل رقم المدرسة للبدء</span>
-    </div>
-
     <section id="results-section" class="space-y-2">
-      <h2 id="results-heading" class="text-xs font-extrabold text-[#0c3559]">النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):</h2>
       <div id="results-list" class="space-y-2"></div>
     </section>
 
@@ -325,27 +334,22 @@
         <div>
           <div id="selected-role" class="text-[11px] font-extrabold text-[#0b8a74]"></div>
           <div id="selected-name" class="text-base font-extrabold text-[#0c3559]"></div>
-          <div id="selected-parent-email" class="text-[11px] font-bold text-slate-500" dir="ltr"></div>
         </div>
         <button id="close-qr-btn" type="button" class="text-xs font-bold px-2.5 py-1 rounded-lg border bg-white cursor-pointer">إغلاق</button>
       </div>
 
       <div class="flex flex-col sm:flex-row items-center gap-4">
         <div id="qr-container" class="p-2 bg-white rounded-xl border flex flex-col items-center shadow-sm readonly-qr" style="border-color: var(--border);">
-          <canvas id="qr-canvas" width="320" height="392" class="w-[260px] h-[318px] block"></canvas>
+          <canvas id="qr-canvas" width="320" height="372" class="w-[240px] h-[279px] block"></canvas>
         </div>
 
-        <div class="flex-1 w-full space-y-2">
-          <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs font-mono rounded-xl border bg-white" style="border-color: var(--border);" />
-          <div class="grid grid-cols-3 gap-2">
-            <button id="download-qr-btn" type="button" class="py-2.5 px-2 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+        <div class="flex-1 w-full">
+          <div class="grid grid-cols-2 gap-2">
+            <button id="download-qr-btn" type="button" class="py-2.5 px-3 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
               حفظ PNG
             </button>
-            <button id="print-single-qr-btn" type="button" class="py-2.5 px-2 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-              طباعة المربع
-            </button>
-            <button id="copy-url-btn" type="button" class="py-2.5 px-2 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-              نسخ الشيفرة
+            <button id="print-single-qr-btn" type="button" class="py-2.5 px-3 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
+              طباعة PVC
             </button>
           </div>
         </div>
@@ -475,10 +479,6 @@
       $("auth-gate").classList.toggle("hidden", passUnlocked);
       $("account-gate").classList.toggle("hidden", !passUnlocked || canEnter);
       $("app-main").classList.toggle("hidden", !passUnlocked || !canEnter);
-
-      if (canEnter && user) {
-        $("admin-session-info").textContent = `Admin: ${user.email || user.uid} — AES-256-GCM`;
-      }
     }
 
     function bytesToDigits(bytes) {
@@ -519,15 +519,16 @@
       if (!user || !isAuthorizedAdmin) throw new Error("الدخول مقتصر على الأدمن.");
       const school = cleanDigits(item.schoolNum);
       const pin = normalizePin(item.pin);
+      const classNum = normalizeClassNum(item.classNum);
       const stNum = normalizeStudentNo(item.studentNum);
-      const keyScope = `${school}:${pin}:${stNum}`;
+      const keyScope = `${school}:${pin}:${classNum}:${stNum}`;
 
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(school, keyScope);
       const record = {
         s: school,
         p: pin,
-        c: normalizeClassNum(item.classNum),
+        c: classNum,
         n: stNum,
         t: item.title,
         e: normalizeEmail(item.parentEmail),
@@ -560,6 +561,26 @@
       const school = cleanDigits(schoolNum);
       const normPin = normalizePin(pin);
       const normNum = normalizeStudentNo(studentNum);
+
+      for (const candidateClass of ["", normalizeClassNum(params.get("class") || "")]) {
+        try {
+          const key = await deriveAesKey(school, `${school}:${normPin}:${candidateClass}:${normNum}`);
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv, additionalData: iv },
+            key,
+            cipherBytes
+          );
+          const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+          if (
+            cleanDigits(parsed.s) === school
+            && normalizePin(parsed.p) === normPin
+            && normalizeStudentNo(parsed.n) === normNum
+          ) {
+            return parsed;
+          }
+        } catch (_) {}
+      }
+
       const key = await deriveAesKey(school, `${school}:${normPin}:${normNum}`);
       const plainBuf = await crypto.subtle.decrypt(
         { name: "AES-GCM", iv, additionalData: iv },
@@ -644,7 +665,7 @@
 
         $("reader-role").textContent = payload.r === "student" ? "وضع القراءة — ملف التلميذ" : "وضع القراءة";
         $("reader-student-name").textContent = fullName;
-        $("reader-student-meta").textContent = `مدرسة: ${school} | PIN: ${pin} | رقم التلميذ: ${stNum}`;
+        $("reader-student-meta").textContent = payload.c ? `المستوى الدراسي: ${payload.c}` : "ملف التلميذ";
         $("reader-card-view").classList.remove("hidden");
 
         if (suspended) {
@@ -747,7 +768,6 @@
       try { sessionStorage.setItem(APP_GATE_SESSION_KEY, "1"); } catch (_) {}
       $("app-access-password").value = "";
       syncScreens();
-      showToast("تم فتح واجهة دخول الأدمن");
     });
 
     $("back-to-pass-btn").addEventListener("click", () => {
@@ -769,13 +789,13 @@
         if (!ok) {
           isAuthorizedAdmin = false;
           await signOut(auth).catch(() => null);
-          $("account-status").textContent = "هذا البريد غير مسجل كأدمن أو غير مفعّل.";
+          $("account-status").textContent = "هذا الحساب غير مخوّل كأدمن.";
           syncScreens();
           return;
         }
         isAuthorizedAdmin = true;
         syncScreens();
-        showToast("تم تسجيل الدخول كأدمن");
+        showToast("تم الدخول");
         if (cleanDigits($("school-input").value || $("batch-school-input").value)) {
           runStudentSearch();
         }
@@ -802,7 +822,7 @@
         if (!ok) {
           isAuthorizedAdmin = false;
           await signOut(auth).catch(() => null);
-          $("account-status").textContent = "الدخول مقتصر على الإيميلات المسجلة كأدمن فقط.";
+          $("account-status").textContent = "الدخول مقتصر على حساب الأدمن فقط.";
           syncScreens();
           return;
         }
@@ -866,9 +886,6 @@
 
       $("individual-controls").classList.toggle("hidden", !isInd);
       $("batch-controls").classList.toggle("hidden", isInd);
-      $("results-heading").textContent = isInd
-        ? "النتائج (اضغط على التلميذ لتوليد كود QR الخاص به):"
-        : "ملفات التلاميذ المطابقة في الجماعي (تُشمل في التحميل والطباعة):";
       runStudentSearch();
     }
 
@@ -884,11 +901,11 @@
         inp.readOnly = locked;
         inp.classList.toggle("locked-input", locked);
       });
-      $("lock-badge").textContent = locked ? "🔒 مجمد" : "✏️ مفتوح للتعبئة";
+      $("lock-badge").textContent = locked ? "🔒 مجمد" : "✏️ مفتوح";
       $("lock-badge").className = locked
         ? "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900"
         : "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900";
-      $("toggle-lock-btn").textContent = locked ? "فك التجميد" : "تجميد الخانات";
+      $("toggle-lock-btn").textContent = locked ? "فك" : "تجميد";
     }
 
     $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
@@ -909,7 +926,6 @@
       }
 
       const fullName = cleanText(item?.title || "تلميذ");
-      const stNumLabel = item?.studentNum ? `رقم: ${item.studentNum}` : "";
 
       return new Promise((resolve) => {
         $("qr-source").innerHTML = "";
@@ -924,7 +940,7 @@
 
         const canvas = targetCanvas || $("qr-canvas");
         const logicalW = 320;
-        const logicalH = 392;
+        const logicalH = 372;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
         canvas.width = logicalW * dpr;
         canvas.height = logicalH * dpr;
@@ -944,26 +960,21 @@
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
-            const qrSize = 296;
-            const qrX = (logicalW - qrSize) / 2;
-            const qrY = 12;
+            const marginX = 24;
+            const qrSize = logicalW - marginX * 2;
+            const qrX = marginX;
+            const qrY = 24;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            const maxTextW = logicalW - 24;
-            const nameSize = fitFontSize(ctx, fullName, maxTextW, 23, 15);
+            const maxTextW = logicalW - 32;
+            const nameSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.fillStyle = "#000000";
             ctx.font = `800 ${nameSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 24, maxTextW);
-
-            if (stNumLabel) {
-              ctx.fillStyle = "#334155";
-              ctx.font = "700 14px 'Tajawal', 'Inter', sans-serif";
-              ctx.fillText(stNumLabel, logicalW / 2, qrY + qrSize + 50, maxTextW);
-            }
+            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 36, maxTextW);
 
             ctx.restore();
             return resolve(canvas);
@@ -983,9 +994,7 @@
       selectedItem = item;
       const numericCipher = await buildNumericEncryptedPayload(item);
       $("selected-role").textContent = item.roleLabel;
-      $("selected-name").textContent = `${item.title}${item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : ""}`;
-      $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
-      $("selected-url").value = numericCipher;
+      $("selected-name").textContent = item.title;
       await renderQrCanvas(numericCipher, item, $("qr-canvas"));
       $("qr-panel").classList.remove("hidden");
     }
@@ -995,10 +1004,6 @@
       container.innerHTML = "";
 
       if (!items.length) {
-        const empty = document.createElement("div");
-        empty.className = "text-xs font-bold text-slate-500 p-3 rounded-xl border bg-slate-50";
-        empty.textContent = "لا توجد نتائج مطابقة للتلاميذ في Firebase.";
-        container.appendChild(empty);
         return;
       }
 
@@ -1015,30 +1020,15 @@
           (isMatched ? "bg-emerald-50/80 border-emerald-300" : "bg-white hover:bg-slate-50");
         btn.style.borderColor = isMatched ? "#6ee7b7" : "var(--border)";
 
-        const infoWrap = document.createElement("div");
         const titleEl = document.createElement("div");
-        titleEl.className = "text-xs font-extrabold text-[#0c3559]";
+        titleEl.className = "text-sm font-extrabold text-[#0c3559]";
         titleEl.textContent = item.title;
-
-        const metaEl = document.createElement("div");
-        metaEl.className = "text-[11px] font-bold text-slate-500";
-        const parts = [
-          item.roleLabel,
-          `مدرسة: ${item.schoolNum}`,
-          item.classNum ? `مستوى: ${item.classNum}` : "",
-          item.pin ? `PIN: ${item.pin}` : "",
-          item.studentNum ? `تلميذ: ${item.studentNum}` : "",
-          item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : ""
-        ].filter(Boolean);
-        metaEl.textContent = parts.join(" • ");
-
-        infoWrap.append(titleEl, metaEl);
 
         const badge = document.createElement("span");
         badge.className = "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#0c3559] text-white shrink-0";
-        badge.textContent = "توليد QR";
+        badge.textContent = "QR";
 
-        btn.append(infoWrap, badge);
+        btn.append(titleEl, badge);
         btn.addEventListener("click", () => {
           setMode("individual");
           renderQrForItem(item);
@@ -1068,18 +1058,15 @@
       const { schoolNum, pin, classFilter, studentNum } = getActiveFilters();
 
       if (!auth.currentUser || !isAuthorizedAdmin) {
-        $("status-text").textContent = "سجّل الدخول بحساب أدمن أولاً";
         return;
       }
 
       if (!schoolNum) {
-        $("status-text").textContent = "أدخل رقم المدرسة للبدء";
         $("results-list").innerHTML = "";
         lastResults = [];
         return;
       }
 
-      $("status-text").textContent = "جاري جلب بيانات التلاميذ من Firebase...";
       const items = [];
       const seen = new Set();
 
@@ -1107,7 +1094,7 @@
             const lastName = cleanText(data.lastName || data.student?.lastName || "");
             const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
               || cleanText(data.fullName || "")
-              || `تلميذ رقم ${docStudent}`;
+              || `تلميذ`;
 
             const parentEmail = normalizeEmail(
               data.parentEmail
@@ -1124,7 +1111,7 @@
               roleLabel: gender === "female" ? "تلميذة" : "تلميذ",
               title: fullName,
               schoolNum,
-              classNum: docClass,
+              classNum: docClass || classFilter,
               pin: docPin,
               studentNum: docStudent,
               parentEmail
@@ -1133,20 +1120,11 @@
         }
 
         renderResults(items, studentNum);
-        const filterSummary = [
-          `مدرسة ${schoolNum}`,
-          pin ? `PIN ${pin}` : "",
-          classFilter ? `مستوى ${classFilter}` : "",
-          studentNum ? `تلميذ ${studentNum}` : ""
-        ].filter(Boolean).join(" • ");
-        $("status-text").textContent = `تم العثور على ${items.length} تلميذ (${filterSummary})`;
 
         if (mode === "individual" && items.length === 1) {
           await renderQrForItem(items[0]);
         }
-      } catch (_) {
-        $("status-text").textContent = "خطأ في الاتصال بـ Firebase";
-      }
+      } catch (_) {}
     }
 
     function bindFilterInputs(ids, digitsOnlyIds) {
@@ -1159,6 +1137,7 @@
         });
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
+            e.preventDefault();
             clearTimeout(debounceTimer);
             runStudentSearch();
           }
@@ -1177,27 +1156,15 @@
       ]
     );
 
-    $("search-btn").addEventListener("click", runStudentSearch);
     $("close-qr-btn").addEventListener("click", () => $("qr-panel").classList.add("hidden"));
-
-    $("copy-url-btn").addEventListener("click", async () => {
-      const val = $("selected-url").value;
-      if (!val) return;
-      try {
-        await navigator.clipboard.writeText(val);
-        showToast("تم نسخ الشيفرة الرقمية");
-      } catch (_) {
-        showToast("تعذر النسخ التلقائي");
-      }
-    });
 
     $("download-qr-btn").addEventListener("click", async () => {
       if (!selectedItem) return;
-      const fileName = `wadiaa-${safeFileName(selectedItem.title)}-${selectedItem.studentNum || selectedItem.schoolNum}.png`;
+      const fileName = `wadiaa-${safeFileName(selectedItem.title)}.png`;
       const blob = await new Promise((res) => $("qr-canvas").toBlob(res, "image/png"));
       if (!blob) return;
       await saveBlobToDevice(blob, fileName, null);
-      showToast("تم حفظ صورة QR");
+      showToast("تم حفظ الصورة");
     });
 
     $("print-single-qr-btn").addEventListener("click", async () => {
@@ -1212,7 +1179,6 @@
       card.className = "print-card";
       const img = document.createElement("img");
       img.src = tempCanvas.toDataURL("image/png");
-      img.className = "w-[260px] h-auto mx-auto block";
       card.appendChild(img);
       sheet.appendChild(card);
       window.print();
@@ -1226,7 +1192,7 @@
     $("batch-download-btn").addEventListener("click", async () => {
       const items = await ensureBatchItems();
       if (!items.length) {
-        showToast("لا توجد نتائج لحفظها");
+        showToast("لا توجد نتائج");
         return;
       }
 
@@ -1238,22 +1204,19 @@
       try {
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
-          $("batch-progress").textContent = `جاري الحفظ ${i + 1} من ${items.length}...`;
+          $("batch-progress").textContent = `${i + 1} / ${items.length}`;
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, item, tempCanvas);
 
           const blob = await new Promise((res) => tempCanvas.toBlob(res, "image/png"));
-          const fileName = `wadiaa-${item.schoolNum}-${item.studentNum || i + 1}-${safeFileName(item.title)}.png`;
+          const fileName = `wadiaa-${i + 1}-${safeFileName(item.title)}.png`;
           await saveBlobToDevice(blob, fileName, batchDirHandle);
 
           if (!batchDirHandle) {
             await new Promise((r) => setTimeout(r, 260));
           }
         }
-        $("batch-progress").textContent = batchDirHandle
-          ? `تم حفظ ${items.length} بطاقة في المجلد المختار`
-          : `اكتمل تحميل ${items.length} بطاقة QR`;
-        showToast("تم حفظ جميع رموز QR");
+        showToast("تم الحفظ");
       } finally {
         btn.disabled = false;
       }
@@ -1262,7 +1225,7 @@
     $("batch-print-btn").addEventListener("click", async () => {
       const items = await ensureBatchItems();
       if (!items.length) {
-        showToast("لا توجد نتائج للطباعة");
+        showToast("لا توجد نتائج");
         return;
       }
 
@@ -1270,7 +1233,6 @@
       sheet.innerHTML = "";
       const tempCanvas = document.createElement("canvas");
 
-      $("batch-progress").textContent = "جاري تجهيز مربعات QR للطباعة...";
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const cipher = await buildNumericEncryptedPayload(item);
@@ -1280,12 +1242,10 @@
         card.className = "print-card";
         const img = document.createElement("img");
         img.src = tempCanvas.toDataURL("image/png");
-        img.className = "w-full h-auto block";
         card.appendChild(img);
         sheet.appendChild(card);
       }
 
-      $("batch-progress").textContent = `جاهز للطباعة (${items.length} مربع)`;
       window.print();
     });
   </script>
