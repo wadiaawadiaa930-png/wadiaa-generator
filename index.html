@@ -68,7 +68,7 @@
     @media print {
       @page { margin: 8mm; }
       body { background: #fff !important; padding: 0 !important; display: block !important; }
-      #auth-gate, header, #mode-tabs, #individual-controls, #batch-controls, #search-bar, #results-section, #qr-panel, .toast { display: none !important; }
+      #auth-gate, #account-gate, header, #mode-tabs, #individual-controls, #batch-controls, #search-bar, #results-section, #qr-panel, .toast { display: none !important; }
       #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; }
       #print-sheet { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
       .print-card { break-inside: avoid; page-break-inside: avoid; padding: 4px; text-align: center; }
@@ -78,11 +78,11 @@
 <body class="p-4 sm:p-6 flex justify-center">
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- بوابة كلمة السر فقط (الاتصال بـ Firebase تلقائي ومجهول) -->
+  <!-- المرحلة 1: بوابة كلمة السر الخاصة بالتطبيق -->
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
       <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — مولد وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح المولّد والاتصال بقاعدة البيانات</p>
+      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح واجهة تسجيل الدخول أو إنشاء حساب Admin</p>
     </div>
 
     <form id="app-pass-form" class="space-y-3" autocomplete="off">
@@ -99,12 +99,73 @@
     <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
   </section>
 
-  <!-- التطبيق الرئيسي -->
+  <!-- المرحلة 2: تسجيل الدخول أو إنشاء حساب (يُحفظ كـ admin) -->
+  <section id="account-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
+    <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border);">
+      <div>
+        <h2 class="text-lg font-extrabold" style="color: var(--navy);">حساب الإدارة (Admin)</h2>
+        <p class="text-xs font-bold text-slate-500">سجّل دخولك أو أنشئ حساباً جديداً بصلاحية admin</p>
+      </div>
+      <button id="back-to-pass-btn" type="button" class="text-xs font-extrabold px-2.5 py-1.5 rounded-lg border bg-slate-50 text-slate-700 cursor-pointer" style="border-color: var(--border);">
+        قفل
+      </button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
+      <button id="tab-auth-login" type="button" class="py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white">
+        تسجيل الدخول
+      </button>
+      <button id="tab-auth-signup" type="button" class="py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white">
+        إنشاء حساب Admin
+      </button>
+    </div>
+
+    <form id="admin-login-form" class="space-y-3" autocomplete="off">
+      <div>
+        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
+        <input id="login-email" type="email" dir="ltr" required placeholder="admin@example.com"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div>
+        <label for="login-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور</label>
+        <input id="login-password" type="password" dir="ltr" required placeholder="••••••••"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <button id="login-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
+        دخول
+      </button>
+    </form>
+
+    <form id="admin-signup-form" class="hidden space-y-3" autocomplete="off">
+      <div>
+        <label for="signup-name" class="block text-xs font-extrabold text-[#0c3559] mb-1">الاسم الكامل (اختياري)</label>
+        <input id="signup-name" type="text" placeholder="مشرف النظام"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div>
+        <label for="signup-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
+        <input id="signup-email" type="email" dir="ltr" required placeholder="admin@example.com"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div>
+        <label for="signup-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور (6 أحرف فأكثر)</label>
+        <input id="signup-password" type="password" dir="ltr" required minlength="6" placeholder="••••••••"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <button id="signup-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+        إنشاء حساب Admin
+      </button>
+    </form>
+
+    <div id="account-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
+  </section>
+
+  <!-- المرحلة 3: التطبيق الرئيسي -->
   <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — فردي وجماعي</p>
+        <p id="admin-session-info" class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — فردي وجماعي</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -112,7 +173,7 @@
           تجميد الخانات
         </button>
 
-        <!-- قائمة الترس (الإعدادات وقفل التطبيق) -->
+        <!-- قائمة الترس (الإعدادات وتسجيل الخروج) -->
         <div class="relative">
           <button id="settings-gear-btn" type="button" aria-label="الإعدادات" aria-expanded="false"
             class="w-9 h-9 rounded-lg border bg-slate-50 text-[#0c3559] flex items-center justify-center text-base cursor-pointer hover:bg-slate-100"
@@ -121,7 +182,7 @@
           </button>
           <div id="settings-menu" class="hidden absolute left-0 mt-2 w-52 rounded-xl border bg-white shadow-lg p-2 z-50 space-y-1" style="border-color: var(--border);">
             <button id="logout-btn" type="button" class="w-full text-right px-3 py-2 rounded-lg text-xs font-extrabold text-rose-700 hover:bg-rose-50 cursor-pointer">
-              قفل التطبيق
+              تسجيل الخروج وقفل التطبيق
             </button>
           </div>
         </div>
@@ -245,8 +306,24 @@
 
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, onAuthStateChanged, signInAnonymously, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import {
+      getAuth,
+      onAuthStateChanged,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      sendEmailVerification,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      setDoc,
+      serverTimestamp,
+      query,
+      where,
+      getDocs
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -262,7 +339,7 @@
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
     const APP_GATE_PASSWORD = "Wadiaa..002231";
-    const APP_GATE_SESSION_KEY = "wadiaa_qr_unlocked";
+    const APP_GATE_SESSION_KEY = "wadiaa_qr_pass_ok";
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
@@ -303,7 +380,7 @@
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
-    let isUnlocked = false;
+    let passUnlocked = sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1";
 
     const qrContainer = $("qr-container");
     ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
@@ -324,35 +401,113 @@
       $("settings-gear-btn").setAttribute("aria-expanded", "false");
     }
 
-    function setUnlocked(val) {
-      isUnlocked = val;
-      if (val) {
-        sessionStorage.setItem(APP_GATE_SESSION_KEY, "1");
-      } else {
-        sessionStorage.removeItem(APP_GATE_SESSION_KEY);
+    function syncScreens() {
+      const user = auth.currentUser;
+      $("auth-gate").classList.toggle("hidden", passUnlocked);
+      $("account-gate").classList.toggle("hidden", !passUnlocked || Boolean(user));
+      $("app-main").classList.toggle("hidden", !passUnlocked || !user);
+
+      if (user) {
+        $("admin-session-info").textContent = `Admin: ${user.email || user.uid} — AES-256-GCM`;
       }
     }
 
-    function openMainApp() {
-      $("auth-gate").classList.add("hidden");
-      $("app-main").classList.remove("hidden");
+    function setAuthMode(tab) {
+      const isLogin = tab === "login";
+      $("tab-auth-login").className = isLogin
+        ? "py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white"
+        : "py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white";
+      $("tab-auth-signup").className = !isLogin
+        ? "py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white"
+        : "py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white";
+      $("admin-login-form").classList.toggle("hidden", !isLogin);
+      $("admin-signup-form").classList.toggle("hidden", isLogin);
+      $("account-status").textContent = "";
+    }
+
+    $("tab-auth-login").addEventListener("click", () => setAuthMode("login"));
+    $("tab-auth-signup").addEventListener("click", () => setAuthMode("signup"));
+
+    $("app-pass-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const entered = String($("app-access-password").value || "");
       $("auth-status").textContent = "";
-    }
-
-    function lockApp() {
-      closeSettingsMenu();
-      setUnlocked(false);
-      $("app-main").classList.add("hidden");
-      $("auth-gate").classList.remove("hidden");
+      if (entered !== APP_GATE_PASSWORD) {
+        $("auth-status").textContent = "كلمة السر غير صحيحة.";
+        $("app-access-password").value = "";
+        $("app-access-password").focus();
+        return;
+      }
+      passUnlocked = true;
+      sessionStorage.setItem(APP_GATE_SESSION_KEY, "1");
       $("app-access-password").value = "";
-      $("app-access-password").focus();
-    }
+      syncScreens();
+      showToast("تم فتح واجهة الحساب");
+    });
 
-    async function ensureAnonymousConnection() {
-      if (auth.currentUser) return auth.currentUser;
-      const cred = await signInAnonymously(auth);
-      return cred.user;
-    }
+    $("back-to-pass-btn").addEventListener("click", () => {
+      passUnlocked = false;
+      sessionStorage.removeItem(APP_GATE_SESSION_KEY);
+      syncScreens();
+    });
+
+    $("admin-login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("login-submit-btn");
+      const email = normalizeEmail($("login-email").value);
+      const password = String($("login-password").value || "");
+      $("account-status").textContent = "";
+      btn.disabled = true;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        await setDoc(doc(db, "admins", cred.user.uid), {
+          uid: cred.user.uid,
+          email: normalizeEmail(cred.user.email),
+          role: "admin",
+          updatedAt: serverTimestamp()
+        }, { merge: true }).catch(() => null);
+        syncScreens();
+        showToast("تم تسجيل الدخول");
+      } catch (err) {
+        $("account-status").textContent = err?.message || "تعذر تسجيل الدخول.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("admin-signup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("signup-submit-btn");
+      const fullName = cleanText($("signup-name").value);
+      const email = normalizeEmail($("signup-email").value);
+      const password = String($("signup-password").value || "");
+      $("account-status").textContent = "";
+      btn.disabled = true;
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        const uid = cred.user.uid;
+        const adminPayload = {
+          uid,
+          email,
+          fullName,
+          role: "admin",
+          createdAt: serverTimestamp()
+        };
+        await setDoc(doc(db, "admins", uid), adminPayload, { merge: true });
+        await setDoc(doc(db, "admins", email), adminPayload, { merge: true }).catch(() => null);
+        await sendEmailVerification(cred.user).catch(() => null);
+        syncScreens();
+        showToast("تم إنشاء حساب Admin");
+      } catch (err) {
+        $("account-status").textContent = err?.message || "تعذر إنشاء الحساب.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, () => {
+      syncScreens();
+    });
 
     $("settings-gear-btn").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -369,47 +524,12 @@
     });
 
     $("logout-btn").addEventListener("click", async () => {
-      lockApp();
+      closeSettingsMenu();
+      passUnlocked = false;
+      sessionStorage.removeItem(APP_GATE_SESSION_KEY);
       await signOut(auth).catch(() => null);
-      showToast("تم قفل التطبيق");
-    });
-
-    $("app-pass-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const entered = String($("app-access-password").value || "");
-      $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-      $("auth-status").textContent = "";
-
-      if (entered !== APP_GATE_PASSWORD) {
-        $("auth-status").textContent = "كلمة السر غير صحيحة.";
-        $("app-access-password").value = "";
-        $("app-access-password").focus();
-        return;
-      }
-
-      const btn = $("app-pass-submit-btn");
-      btn.disabled = true;
-      try {
-        await ensureAnonymousConnection();
-        setUnlocked(true);
-        $("app-access-password").value = "";
-        openMainApp();
-        showToast("تم الدخول");
-      } catch (err) {
-        $("auth-status").textContent = err?.message || "تعذر الاتصال بـ Firebase.";
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    onAuthStateChanged(auth, (user) => {
-      if (user && (isUnlocked || sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1")) {
-        isUnlocked = true;
-        openMainApp();
-      } else {
-        $("app-main").classList.add("hidden");
-        $("auth-gate").classList.remove("hidden");
-      }
+      syncScreens();
+      showToast("تم تسجيل الخروج");
     });
 
     function setMode(nextMode) {
@@ -459,7 +579,7 @@
 
     async function deriveAesKey(schoolNum, uid) {
       const enc = new TextEncoder();
-      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(uid || "anon")}`;
+      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(uid || "admin")}`;
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: enc.encode(AES_SALT), iterations: 120000, hash: "SHA-256" },
@@ -471,7 +591,8 @@
     }
 
     async function buildNumericEncryptedPayload(item) {
-      const user = await ensureAnonymousConnection();
+      const user = auth.currentUser;
+      if (!user) throw new Error("يجب تسجيل الدخول أولاً.");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(item.schoolNum, user.uid);
       const record = {
@@ -671,6 +792,11 @@
     async function runStudentSearch() {
       const { schoolNum, pin, classFilter, studentNum } = getActiveFilters();
 
+      if (!auth.currentUser) {
+        $("status-text").textContent = "سجّل الدخول أولاً للبحث";
+        return;
+      }
+
       if (!schoolNum) {
         $("status-text").textContent = "أدخل رقم المدرسة للبدء";
         $("results-list").innerHTML = "";
@@ -683,7 +809,6 @@
       const seen = new Set();
 
       try {
-        await ensureAnonymousConnection();
         for (const colName of ["parent_cards", "students"]) {
           const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
           sSnap?.forEach((d) => {
