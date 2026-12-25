@@ -78,7 +78,6 @@
 <body class="p-4 sm:p-6 flex justify-center">
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- المرحلة 1: بوابة كلمة السر الخاصة بالتطبيق -->
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
       <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — مولد وديعة QR</h1>
@@ -99,7 +98,6 @@
     <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
   </section>
 
-  <!-- المرحلة 2: تسجيل الدخول أو إنشاء حساب (يُحفظ كـ admin) -->
   <section id="account-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border);">
       <div>
@@ -160,7 +158,6 @@
     <div id="account-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
   </section>
 
-  <!-- المرحلة 3: التطبيق الرئيسي -->
   <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
@@ -173,7 +170,6 @@
           تجميد الخانات
         </button>
 
-        <!-- قائمة الترس (الإعدادات وتسجيل الخروج) -->
         <div class="relative">
           <button id="settings-gear-btn" type="button" aria-label="الإعدادات" aria-expanded="false"
             class="w-9 h-9 rounded-lg border bg-slate-50 text-[#0c3559] flex items-center justify-center text-base cursor-pointer hover:bg-slate-100"
@@ -189,7 +185,6 @@
       </div>
     </header>
 
-    <!-- الخانتان الأساسيتان: فردي / جماعي -->
     <div id="mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
       <button id="tab-individual" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white">
         👤 خانة الفردي
@@ -199,7 +194,6 @@
       </button>
     </div>
 
-    <!-- حقول الفردي -->
     <section id="individual-controls" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       <div>
         <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
@@ -223,7 +217,6 @@
       </div>
     </section>
 
-    <!-- حقول الجماعي -->
     <section id="batch-controls" class="hidden space-y-3 rounded-2xl border p-4 bg-slate-50" style="border-color: var(--border);">
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
@@ -298,9 +291,7 @@
       </div>
     </section>
 
-    <!-- لوحة الطباعة الجماعية (مربعات QR + الاسم فقط) -->
     <section id="print-sheet" class="hidden"></section>
-
     <div id="qr-source"></div>
   </main>
 
@@ -380,7 +371,9 @@
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
-    let passUnlocked = sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1";
+    let passUnlocked = (() => {
+      try { return sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1"; } catch { return false; }
+    })();
 
     const qrContainer = $("qr-container");
     ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
@@ -439,7 +432,7 @@
         return;
       }
       passUnlocked = true;
-      sessionStorage.setItem(APP_GATE_SESSION_KEY, "1");
+      try { sessionStorage.setItem(APP_GATE_SESSION_KEY, "1"); } catch (_) {}
       $("app-access-password").value = "";
       syncScreens();
       showToast("تم فتح واجهة الحساب");
@@ -447,7 +440,7 @@
 
     $("back-to-pass-btn").addEventListener("click", () => {
       passUnlocked = false;
-      sessionStorage.removeItem(APP_GATE_SESSION_KEY);
+      try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
       syncScreens();
     });
 
@@ -494,7 +487,6 @@
           createdAt: serverTimestamp()
         };
         await setDoc(doc(db, "admins", uid), adminPayload, { merge: true });
-        await setDoc(doc(db, "admins", email), adminPayload, { merge: true }).catch(() => null);
         await sendEmailVerification(cred.user).catch(() => null);
         syncScreens();
         showToast("تم إنشاء حساب Admin");
@@ -508,6 +500,8 @@
     onAuthStateChanged(auth, () => {
       syncScreens();
     });
+
+    syncScreens();
 
     $("settings-gear-btn").addEventListener("click", (e) => {
       e.stopPropagation();
@@ -526,7 +520,7 @@
     $("logout-btn").addEventListener("click", async () => {
       closeSettingsMenu();
       passUnlocked = false;
-      sessionStorage.removeItem(APP_GATE_SESSION_KEY);
+      try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
       await signOut(auth).catch(() => null);
       syncScreens();
       showToast("تم تسجيل الخروج");
@@ -812,10 +806,8 @@
         for (const colName of ["parent_cards", "students"]) {
           const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
           sSnap?.forEach((d) => {
-            const key = `student:${d.id}`;
-            if (seen.has(key)) return;
             const data = d.data() || {};
-            if (data.emailVerified === false || isCardSuspended(data)) return;
+            if (isCardSuspended(data)) return;
 
             const docPin = normalizePin(data.teacherPin || data.pin || "");
             const docClass = normalizeClassNum(data.classNum || data.student?.classNum || "");
@@ -825,10 +817,13 @@
             if (classFilter && docClass !== classFilter) return;
             if (studentNum && docStudent !== studentNum) return;
 
-            seen.add(key);
+            const dedupKey = data.cardId || `${docPin}_${docClass}_${docStudent}`;
+            if (seen.has(dedupKey)) return;
+            seen.add(dedupKey);
+
             const gender = normalizeGender(data.student?.gender ?? data.gender ?? "male");
-            const firstName = cleanText(data.student?.firstName || "");
-            const lastName = cleanText(data.student?.lastName || "");
+            const firstName = cleanText(data.firstName || data.student?.firstName || "");
+            const lastName = cleanText(data.lastName || data.student?.lastName || "");
             const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
               || cleanText(data.fullName || "")
               || `تلميذ رقم ${docStudent}`;
@@ -837,6 +832,7 @@
               data.parentEmail
               || data.parent_email
               || data.guardianEmail
+              || data.email
               || data.parent?.email
               || ""
             );
