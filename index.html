@@ -100,7 +100,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — لا يظهر أي رابط أو اسم خارج التطبيقات المعتمدة</p>
+        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — متطابق مع المدرسة والـ PIN والمستوى الدراسي</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -125,7 +125,7 @@
       </div>
     </header>
 
-    <section class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       <div>
         <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
         <input id="school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
@@ -133,11 +133,16 @@
       </div>
       <div>
         <label for="pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">2. رقم PIN (المعلم)</label>
-        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="اختياري (مثال: 1)"
+        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="اختياري (مثال: 01)"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. رقم التلميذ</label>
+        <label for="class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. المستوى / القسم</label>
+        <input id="class-input" type="text" dir="auto" placeholder="اختياري (مثال: 5AP1)"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div>
+        <label for="student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">4. رقم التلميذ</label>
         <input id="student-input" type="text" inputmode="numeric" dir="ltr" placeholder="1, 2, 3..."
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
@@ -206,7 +211,7 @@
     const ALLOWED_EMAIL = "wadiaawadiaa930@gmail.com";
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
-    const NUMERIC_HEADER = "9"; // بادئة رقمية فقط (تمنع فقدان الأصفار البادئة)
+    const NUMERIC_HEADER = "9";
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
@@ -214,6 +219,8 @@
 
     const $ = (id) => document.getElementById(id);
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
+    const cleanText = (v) => String(v || "").trim().replace(/\s+/g, " ");
+    const normalizeClassNum = (v) => cleanText(v).toUpperCase();
     const normalizePin = (v) => {
       const d = cleanDigits(v);
       if (!d) return "";
@@ -229,6 +236,11 @@
       return ["female", "f", "girl", "أنثى", "انثى", "تلميذة", "بنت"].includes(v) ? "female" : "male";
     };
     const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
+    const isCardSuspended = (data) =>
+      Boolean(data?.subscriptionSuspended)
+      || data?.accountStatus === "suspended_annual_subscription"
+      || Boolean(data?.emailActivationLocked);
+
     const safeFileName = (name) =>
       String(name || "student")
         .trim()
@@ -329,7 +341,7 @@
 
     function setLocked(locked) {
       isLocked = locked;
-      [$("school-input"), $("pin-input"), $("student-input")].forEach((inp) => {
+      [$("school-input"), $("pin-input"), $("class-input"), $("student-input")].forEach((inp) => {
         inp.readOnly = locked;
         inp.classList.toggle("locked-input", locked);
       });
@@ -342,7 +354,6 @@
 
     $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
 
-    // تحويل البايتات إلى أرقام فقط (كل بايت = 3 أرقام من 000 إلى 255)
     function bytesToDigits(bytes) {
       let out = NUMERIC_HEADER;
       for (let i = 0; i < bytes.length; i++) {
@@ -364,13 +375,13 @@
       );
     }
 
-    // بناء شيفرة رقمية بحتة مشفرة بـ AES-256-GCM (بدون أي رابط أو حروف)
     async function buildNumericEncryptedPayload(item) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(item.schoolNum, ALLOWED_EMAIL);
       const record = {
         s: cleanDigits(item.schoolNum),
         p: normalizePin(item.pin),
+        c: normalizeClassNum(item.classNum),
         n: normalizeStudentNo(item.studentNum),
         t: item.title,
         e: normalizeEmail(item.parentEmail),
@@ -385,7 +396,6 @@
       );
       const cipherBytes = new Uint8Array(cipherBuf);
 
-      // تنسيق البايتات: [1 بايت طول IV] + [IV] + [Ciphertext + Tag]
       const packed = new Uint8Array(1 + iv.length + cipherBytes.length);
       packed[0] = iv.length;
       packed.set(iv, 1);
@@ -494,7 +504,7 @@
         const parts = [
           item.roleLabel,
           `مدرسة: ${item.schoolNum}`,
-          item.classNum ? `قسم: ${item.classNum}` : "",
+          item.classNum ? `مستوى: ${item.classNum}` : "",
           item.pin ? `PIN: ${item.pin}` : "",
           item.studentNum ? `تلميذ: ${item.studentNum}` : "",
           item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : ""
@@ -516,6 +526,7 @@
     async function runStudentSearch() {
       const schoolNum = cleanDigits($("school-input").value).trim();
       const pin = normalizePin($("pin-input").value);
+      const classFilter = normalizeClassNum($("class-input").value);
       const studentNum = normalizeStudentNo($("student-input").value);
 
       if (!schoolNum) {
@@ -535,20 +546,22 @@
             const key = `student:${d.id}`;
             if (seen.has(key)) return;
             const data = d.data() || {};
-            if (data.emailVerified === false) return;
+            if (data.emailVerified === false || isCardSuspended(data)) return;
 
             const docPin = normalizePin(data.teacherPin || data.pin || "");
+            const docClass = normalizeClassNum(data.classNum || data.student?.classNum || "");
             const docStudent = normalizeStudentNo(data.studentNum ?? data.studentNumber ?? "");
             if (!docStudent) return;
             if (pin && docPin !== pin) return;
+            if (classFilter && docClass !== classFilter) return;
             if (studentNum && docStudent !== studentNum) return;
 
             seen.add(key);
             const gender = normalizeGender(data.student?.gender ?? data.gender ?? "male");
-            const firstName = (data.student?.firstName || "").trim();
-            const lastName = (data.student?.lastName || "").trim();
+            const firstName = cleanText(data.student?.firstName || "");
+            const lastName = cleanText(data.student?.lastName || "");
             const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
-              || (data.fullName || "").trim()
+              || cleanText(data.fullName || "")
               || `تلميذ رقم ${docStudent}`;
 
             const parentEmail = normalizeEmail(
@@ -565,7 +578,7 @@
               roleLabel: gender === "female" ? "تلميذة" : "تلميذ",
               title: fullName,
               schoolNum,
-              classNum: data.classNum || data.student?.classNum || "",
+              classNum: docClass,
               pin: docPin,
               studentNum: docStudent,
               parentEmail
@@ -594,6 +607,17 @@
           runStudentSearch();
         }
       });
+    });
+
+    $("class-input").addEventListener("input", () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(runStudentSearch, 300);
+    });
+    $("class-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        clearTimeout(debounceTimer);
+        runStudentSearch();
+      }
     });
 
     $("search-btn").addEventListener("click", runStudentSearch);
