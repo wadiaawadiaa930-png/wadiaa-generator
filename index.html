@@ -172,7 +172,7 @@
 
       <div class="flex flex-col sm:flex-row items-center gap-4">
         <div id="qr-container" class="p-3 bg-white rounded-xl border flex flex-col items-center gap-2 shadow-sm readonly-qr" style="border-color: var(--border);">
-          <canvas id="qr-canvas" width="240" height="284"></canvas>
+          <canvas id="qr-canvas" width="320" height="400" class="w-[260px] h-[325px] block"></canvas>
           <div id="qr-student-name" class="text-sm font-extrabold text-black text-center"></div>
         </div>
 
@@ -404,22 +404,47 @@
       return bytesToDigits(packed);
     }
 
-    async function drawQrWithLabel(numericCipher, studentName) {
+    function fitFontSize(ctx, text, maxWidth, startSize, minSize) {
+      let size = startSize;
+      while (size > minSize) {
+        ctx.font = `800 ${size}px 'Tajawal', 'Inter', sans-serif`;
+        if (ctx.measureText(text).width <= maxWidth) break;
+        size -= 1;
+      }
+      return size;
+    }
+
+    async function drawQrWithLabel(numericCipher, item) {
       if (document.fonts && document.fonts.ready) {
         try { await document.fonts.ready; } catch (_) {}
       }
+
+      const studentName = cleanText(item?.title || "تلميذ");
+      const metaParts = [
+        item?.roleLabel || "",
+        item?.classNum ? `قسم ${item.classNum}` : "",
+        item?.studentNum ? `رقم ${item.studentNum}` : ""
+      ].filter(Boolean);
+      const subtitle = metaParts.join(" • ");
+
       return new Promise((resolve) => {
         $("qr-source").innerHTML = "";
         new QRCode($("qr-source"), {
           text: numericCipher,
-          width: 224,
-          height: 224,
+          width: 360,
+          height: 360,
           colorDark: "#000000",
           colorLight: "#ffffff",
-          correctLevel: QRCode.CorrectLevel.M
+          correctLevel: QRCode.CorrectLevel.H
         });
 
         const canvas = $("qr-canvas");
+        const logicalW = 320;
+        const logicalH = 400;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvas.width = logicalW * dpr;
+        canvas.height = logicalH * dpr;
+
         const ctx = canvas.getContext("2d");
 
         const tryDraw = (attempt = 0) => {
@@ -429,22 +454,55 @@
           const readyImg = srcImg && srcImg.complete && srcImg.naturalWidth > 0;
 
           if (readyCanvas || readyImg) {
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.scale(dpr, dpr);
 
-            const qrSize = 220;
-            const qrX = (canvas.width - qrSize) / 2;
-            const qrY = 10;
+            // خلفية بيضاء نقية + إطار دقيق
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, logicalW, logicalH);
+
+            ctx.strokeStyle = "#cbd5e1";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(4, 4, logicalW - 8, logicalH - 8);
+
+            // رسم QR مع Quiet Zone أبيض حوله
+            const qrSize = 264;
+            const qrX = (logicalW - qrSize) / 2;
+            const qrY = 18;
+            ctx.imageSmoothingEnabled = false;
             ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            ctx.fillStyle = "#000000";
-            ctx.font = "700 17px Tajawal, sans-serif";
+            // خط فاصل خفيف قبل الاسم واللقب
+            const dividerY = qrY + qrSize + 16;
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(28, dividerY);
+            ctx.lineTo(logicalW - 28, dividerY);
+            ctx.stroke();
+
+            // الاسم واللقب بخط واضح ومتكيف
+            const maxTextW = logicalW - 32;
+            const nameSize = fitFontSize(ctx, studentName, maxTextW, 24, 15);
+            ctx.direction = "rtl";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.fillText(studentName, canvas.width / 2, 256, canvas.width - 20);
+            ctx.fillStyle = "#0c3559";
+            ctx.font = `800 ${nameSize}px 'Tajawal', 'Inter', sans-serif`;
+            ctx.fillText(studentName, logicalW / 2, dividerY + 28, maxTextW);
+
+            // سطر تعريفي مختصر تحت الاسم
+            if (subtitle) {
+              ctx.fillStyle = "#475569";
+              ctx.font = "700 13px 'Tajawal', 'Inter', sans-serif";
+              ctx.fillText(subtitle, logicalW / 2, dividerY + 56, maxTextW);
+            }
+
+            ctx.restore();
             return resolve();
           }
-          if (attempt < 12) {
+
+          if (attempt < 16) {
             setTimeout(() => tryDraw(attempt + 1), 35);
           } else {
             resolve();
@@ -462,7 +520,7 @@
       $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
       $("qr-student-name").textContent = item.title;
       $("selected-url").value = numericCipher;
-      await drawQrWithLabel(numericCipher, item.title);
+      await drawQrWithLabel(numericCipher, item);
       $("qr-panel").classList.remove("hidden");
     }
 
