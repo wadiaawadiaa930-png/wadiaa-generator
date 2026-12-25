@@ -66,83 +66,33 @@
     }
 
     @media print {
-      body { background: #fff !important; padding: 0 !important; }
+      @page { margin: 8mm; }
+      body { background: #fff !important; padding: 0 !important; display: block !important; }
       #auth-gate, header, #mode-tabs, #individual-controls, #batch-controls, #search-bar, #results-section, #qr-panel, .toast { display: none !important; }
       #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; }
-      #print-sheet { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-      .print-card { break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
+      #print-sheet { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
+      .print-card { break-inside: avoid; page-break-inside: avoid; padding: 4px; text-align: center; }
     }
   </style>
 </head>
 <body class="p-4 sm:p-6 flex justify-center">
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- بوابة تسجيل الدخول لحساب Firebase عادي + كلمة مرور داخلية للتطبيق -->
+  <!-- بوابة كلمة السر فقط (الاتصال بـ Firebase تلقائي ومجهول) -->
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
-      <h1 class="text-lg font-extrabold" style="color: var(--navy);">تسجيل الدخول — مولد وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">أدخل أي بريد إلكتروني مسجّل ومؤكد في Firebase ثم كلمة مرور التطبيق</p>
+      <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — مولد وديعة QR</h1>
+      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح المولّد والاتصال بقاعدة البيانات</p>
     </div>
 
-    <!-- المرحلة 1: البريد وكلمة مرور Firebase -->
-    <form id="auth-form" class="space-y-3">
+    <form id="app-pass-form" class="space-y-3" autocomplete="off">
       <div>
-        <label for="auth-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
-        <input id="auth-email" type="email" dir="ltr" required placeholder="name@example.com"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="auth-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة مرور الحساب</label>
-        <input id="auth-password" type="password" dir="ltr" required placeholder="أدخل كلمة المرور"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none">
-        <input id="use-otp-checkbox" type="checkbox" class="rounded border-slate-300" />
-        تفعيل التحقق الثنائي OTP عبر Cloud Functions (إذا كانت الدوال منشورة)
-      </label>
-      <button id="auth-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        متابعة
-      </button>
-    </form>
-
-    <!-- المرحلة 2: كلمة المرور المبرمجة داخل التطبيق -->
-    <form id="app-pass-form" class="hidden space-y-3 pt-2 border-t" style="border-color: var(--border);">
-      <div class="rounded-xl bg-slate-50 border p-3 text-xs font-bold text-[#0c3559]" style="border-color: var(--border);">
-        أدخل كلمة مرور التطبيق للدخول إلى المولّد.
-      </div>
-      <div>
-        <label for="app-access-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة مرور التطبيق</label>
+        <label for="app-access-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة السر</label>
         <input id="app-access-password" type="password" dir="ltr" required autocomplete="off" data-lpignore="true" placeholder="••••••••••••"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
-      <button id="app-pass-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-        دخول إلى التطبيق
-      </button>
-      <button id="app-pass-cancel-btn" type="button" class="w-full py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer">
-        إلغاء وتسجيل الخروج
-      </button>
-    </form>
-
-    <!-- المرحلة 3 (اختيارية): تأكيد رمز OTP المرسل إلى البريد -->
-    <form id="otp-form" class="hidden space-y-3 pt-2 border-t" style="border-color: var(--border);">
-      <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">
-        تم إرسال رمز تحقق من 6 أرقام إلى بريدك. أدخله لإتمام الدخول.
-      </div>
-      <div>
-        <label for="otp-code-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رمز التحقق (OTP)</label>
-        <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" dir="ltr" required placeholder="000000"
-          class="w-full px-3 py-2.5 text-center text-lg tracking-[0.35em] font-extrabold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button id="otp-verify-btn" type="submit" class="py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-          تأكيد الرمز
-        </button>
-        <button id="otp-resend-btn" type="button" class="py-2.5 rounded-xl border bg-slate-50 text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-          إعادة الإرسال
-        </button>
-      </div>
-      <button id="otp-cancel-btn" type="button" class="w-full py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer">
-        إلغاء وتسجيل الخروج
+      <button id="app-pass-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
+        دخول
       </button>
     </form>
 
@@ -162,17 +112,16 @@
           تجميد الخانات
         </button>
 
-        <!-- قائمة الترس (الإعدادات وتسجيل الخروج) -->
+        <!-- قائمة الترس (الإعدادات وقفل التطبيق) -->
         <div class="relative">
           <button id="settings-gear-btn" type="button" aria-label="الإعدادات" aria-expanded="false"
             class="w-9 h-9 rounded-lg border bg-slate-50 text-[#0c3559] flex items-center justify-center text-base cursor-pointer hover:bg-slate-100"
             style="border-color: var(--border);">
             ⚙️
           </button>
-          <div id="settings-menu" class="hidden absolute left-0 mt-2 w-60 rounded-xl border bg-white shadow-lg p-2 z-50 space-y-1" style="border-color: var(--border);">
-            <div id="auth-user-email" class="px-3 py-2 text-[11px] font-bold text-slate-500 border-b break-all" style="border-color: var(--border);"></div>
+          <div id="settings-menu" class="hidden absolute left-0 mt-2 w-52 rounded-xl border bg-white shadow-lg p-2 z-50 space-y-1" style="border-color: var(--border);">
             <button id="logout-btn" type="button" class="w-full text-right px-3 py-2 rounded-lg text-xs font-extrabold text-rose-700 hover:bg-rose-50 cursor-pointer">
-              تسجيل الخروج
+              قفل التطبيق
             </button>
           </div>
         </div>
@@ -238,7 +187,7 @@
           ⬇️ تحميل كل QR جماعي (PNG)
         </button>
         <button id="batch-print-btn" type="button" class="px-4 py-2.5 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-          🖨️ تجهيز لوحة طباعة (A4 / PDF)
+          🖨️ طباعة مربعات QR (A4 / PDF)
         </button>
         <span id="batch-progress" class="text-xs font-bold text-slate-600"></span>
       </div>
@@ -267,26 +216,28 @@
       </div>
 
       <div class="flex flex-col sm:flex-row items-center gap-4">
-        <div id="qr-container" class="p-3 bg-white rounded-xl border flex flex-col items-center gap-2 shadow-sm readonly-qr" style="border-color: var(--border);">
-          <canvas id="qr-canvas" width="320" height="400" class="w-[260px] h-[325px] block"></canvas>
-          <div id="qr-student-name" class="text-sm font-extrabold text-black text-center"></div>
+        <div id="qr-container" class="p-2 bg-white rounded-xl border flex flex-col items-center shadow-sm readonly-qr" style="border-color: var(--border);">
+          <canvas id="qr-canvas" width="320" height="372" class="w-[260px] h-[302px] block"></canvas>
         </div>
 
         <div class="flex-1 w-full space-y-2">
           <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs font-mono rounded-xl border bg-white" style="border-color: var(--border);" />
-          <div class="grid grid-cols-2 gap-2">
-            <button id="download-qr-btn" type="button" class="py-2.5 px-3 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+          <div class="grid grid-cols-3 gap-2">
+            <button id="download-qr-btn" type="button" class="py-2.5 px-2 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
               تحميل PNG
             </button>
-            <button id="copy-url-btn" type="button" class="py-2.5 px-3 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-              نسخ الشيفرة الرقمية
+            <button id="print-single-qr-btn" type="button" class="py-2.5 px-2 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
+              طباعة المربع
+            </button>
+            <button id="copy-url-btn" type="button" class="py-2.5 px-2 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
+              نسخ الشيفرة
             </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- لوحة الطباعة الجماعية (تظهر عند الطباعة) -->
+    <!-- لوحة الطباعة الجماعية (مربعات QR + الاسم فقط) -->
     <section id="print-sheet" class="hidden"></section>
 
     <div id="qr-source"></div>
@@ -294,9 +245,8 @@
 
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCustomToken, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getAuth, onAuthStateChanged, signInAnonymously, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
     import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-    import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -312,16 +262,11 @@
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
     const APP_GATE_PASSWORD = "Wadiaa..002231";
-    const APP_GATE_SESSION_KEY = "wadiaa_app_gate_unlocked";
-    const OTP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-    const OTP_SESSION_KEY = "wadiaa_otp_verified_session";
+    const APP_GATE_SESSION_KEY = "wadiaa_qr_unlocked";
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
     const db = getFirestore(app);
-    const functions = getFunctions(app, "europe-west1");
-    const sendAdminLoginOtp = httpsCallable(functions, "sendAdminLoginOtp");
-    const verifyAdminLoginOtp = httpsCallable(functions, "verifyAdminLoginOtp");
 
     const $ = (id) => document.getElementById(id);
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
@@ -358,9 +303,7 @@
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
-    let appGateUnlocked = false;
-    let pendingOtpStage = false;
-    let otpRequiredForSession = false;
+    let isUnlocked = false;
 
     const qrContainer = $("qr-container");
     ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
@@ -381,62 +324,34 @@
       $("settings-gear-btn").setAttribute("aria-expanded", "false");
     }
 
-    function setAppGateState(unlocked) {
-      appGateUnlocked = unlocked;
-      if (unlocked && auth.currentUser?.uid) {
-        sessionStorage.setItem(APP_GATE_SESSION_KEY, auth.currentUser.uid);
+    function setUnlocked(val) {
+      isUnlocked = val;
+      if (val) {
+        sessionStorage.setItem(APP_GATE_SESSION_KEY, "1");
       } else {
         sessionStorage.removeItem(APP_GATE_SESSION_KEY);
       }
     }
 
-    function hasValidAppGate(uid) {
-      return appGateUnlocked || sessionStorage.getItem(APP_GATE_SESSION_KEY) === uid;
-    }
-
-    function showAppPasswordStage(show) {
-      pendingOtpStage = false;
-      $("auth-form").classList.toggle("hidden", show);
-      $("app-pass-form").classList.toggle("hidden", !show);
-      $("otp-form").classList.add("hidden");
-      if (show) {
-        $("app-access-password").value = "";
-        $("app-access-password").focus();
-      }
-    }
-
-    function showOtpStage(show) {
-      pendingOtpStage = show;
-      $("auth-form").classList.toggle("hidden", show);
-      $("app-pass-form").classList.add("hidden");
-      $("otp-form").classList.toggle("hidden", !show);
-      if (show) $("otp-code-input").focus();
-    }
-
-    function openMainApp(email) {
+    function openMainApp() {
       $("auth-gate").classList.add("hidden");
       $("app-main").classList.remove("hidden");
-      $("auth-user-email").textContent = email || "";
       $("auth-status").textContent = "";
     }
 
-    function markSessionVerified(uid) {
-      sessionStorage.setItem(OTP_SESSION_KEY, JSON.stringify({ uid, verifiedAt: Date.now() }));
+    function lockApp() {
+      closeSettingsMenu();
+      setUnlocked(false);
+      $("app-main").classList.add("hidden");
+      $("auth-gate").classList.remove("hidden");
+      $("app-access-password").value = "";
+      $("app-access-password").focus();
     }
 
-    function clearSessionVerified() {
-      sessionStorage.removeItem(OTP_SESSION_KEY);
-    }
-
-    function hasValidSession(uid) {
-      try {
-        const raw = sessionStorage.getItem(OTP_SESSION_KEY);
-        if (!raw) return false;
-        const parsed = JSON.parse(raw);
-        return parsed?.uid === uid && (Date.now() - Number(parsed?.verifiedAt || 0)) < OTP_SESSION_TTL_MS;
-      } catch (_) {
-        return false;
-      }
+    async function ensureAnonymousConnection() {
+      if (auth.currentUser) return auth.currentUser;
+      const cred = await signInAnonymously(auth);
+      return cred.user;
     }
 
     $("settings-gear-btn").addEventListener("click", (e) => {
@@ -453,172 +368,47 @@
       }
     });
 
-    async function performLogout(toastMsg = "تم تسجيل الخروج") {
-      closeSettingsMenu();
-      setAppGateState(false);
-      clearSessionVerified();
-      otpRequiredForSession = false;
-      showAppPasswordStage(false);
+    $("logout-btn").addEventListener("click", async () => {
+      lockApp();
       await signOut(auth).catch(() => null);
-      if (toastMsg) showToast(toastMsg);
-    }
+      showToast("تم قفل التطبيق");
+    });
 
-    $("logout-btn").addEventListener("click", () => performLogout("تم تسجيل الخروج"));
-    $("app-pass-cancel-btn").addEventListener("click", () => performLogout("تم إلغاء عملية الدخول"));
-    $("otp-cancel-btn").addEventListener("click", () => performLogout("تم إلغاء عملية الدخول"));
-
-    $("auth-form").addEventListener("submit", async (e) => {
+    $("app-pass-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const email = normalizeEmail($("auth-email").value);
-      const password = String($("auth-password").value || "");
-      const useOtp = Boolean($("use-otp-checkbox").checked);
+      const entered = String($("app-access-password").value || "");
       $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
       $("auth-status").textContent = "";
 
-      if (!email) {
-        $("auth-status").textContent = "أدخل بريداً إلكترونياً صحيحاً.";
-        return;
-      }
-
-      $("auth-submit-btn").disabled = true;
-      try {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
-        if (!cred.user.emailVerified) {
-          setAppGateState(false);
-          clearSessionVerified();
-          await signOut(auth);
-          $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
-          return;
-        }
-
-        if (useOtp) {
-          otpRequiredForSession = true;
-          await sendAdminLoginOtp({});
-          showOtpStage(true);
-          $("auth-status").className = "text-xs font-bold text-emerald-700 min-h-[18px]";
-          $("auth-status").textContent = "تم إرسال رمز OTP إلى البريد الإلكتروني.";
-        } else {
-          otpRequiredForSession = false;
-          showAppPasswordStage(true);
-          $("auth-status").className = "text-xs font-bold text-[#0b8a74] min-h-[18px]";
-          $("auth-status").textContent = "تم التحقق من الحساب؛ أدخل كلمة مرور التطبيق.";
-        }
-      } catch (err) {
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = err?.message || "تعذر تسجيل الدخول.";
-      } finally {
-        $("auth-submit-btn").disabled = false;
-      }
-    });
-
-    $("app-pass-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const entered = String($("app-access-password").value || "");
       if (entered !== APP_GATE_PASSWORD) {
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = "كلمة مرور التطبيق غير صحيحة.";
+        $("auth-status").textContent = "كلمة السر غير صحيحة.";
+        $("app-access-password").value = "";
+        $("app-access-password").focus();
         return;
       }
-      setAppGateState(true);
-      if (auth.currentUser?.uid) markSessionVerified(auth.currentUser.uid);
-      showAppPasswordStage(false);
-      openMainApp(auth.currentUser?.email || normalizeEmail($("auth-email").value));
-      showToast("تم الدخول إلى التطبيق");
-    });
 
-    $("otp-code-input").addEventListener("input", () => {
-      $("otp-code-input").value = cleanDigits($("otp-code-input").value).slice(0, 6);
-    });
-
-    $("otp-resend-btn").addEventListener("click", async () => {
-      $("auth-status").textContent = "";
-      $("otp-resend-btn").disabled = true;
+      const btn = $("app-pass-submit-btn");
+      btn.disabled = true;
       try {
-        await sendAdminLoginOtp({});
-        $("auth-status").className = "text-xs font-bold text-emerald-700 min-h-[18px]";
-        $("auth-status").textContent = "تمت إعادة إرسال رمز OTP.";
+        await ensureAnonymousConnection();
+        setUnlocked(true);
+        $("app-access-password").value = "";
+        openMainApp();
+        showToast("تم الدخول");
       } catch (err) {
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = err?.message || "تعذر إعادة إرسال الرمز.";
+        $("auth-status").textContent = err?.message || "تعذر الاتصال بـ Firebase.";
       } finally {
-        $("otp-resend-btn").disabled = false;
+        btn.disabled = false;
       }
     });
 
-    $("otp-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const code = cleanDigits($("otp-code-input").value);
-      if (code.length !== 6) {
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = "أدخل رمزاً مكوّناً من 6 أرقام.";
-        return;
-      }
-
-      $("otp-verify-btn").disabled = true;
-      $("auth-status").textContent = "";
-      try {
-        const res = await verifyAdminLoginOtp({ code });
-        const customToken = res?.data?.customToken;
-        if (!customToken) {
-          throw new Error("لم يتم استلام رمز الجلسة.");
-        }
-        const cred = await signInWithCustomToken(auth, customToken);
-        otpRequiredForSession = false;
-        markSessionVerified(cred.user.uid);
-        $("otp-code-input").value = "";
-        showAppPasswordStage(true);
-        $("auth-status").className = "text-xs font-bold text-[#0b8a74] min-h-[18px]";
-        $("auth-status").textContent = "تم التحقق من OTP؛ أدخل كلمة مرور التطبيق.";
-      } catch (err) {
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = err?.message || "رمز التحقق غير صحيح أو منتهي الصلاحية.";
-      } finally {
-        $("otp-verify-btn").disabled = false;
-      }
-    });
-
-    onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        closeSettingsMenu();
-        setAppGateState(false);
-        $("app-main").classList.add("hidden");
-        $("auth-gate").classList.remove("hidden");
-        showAppPasswordStage(false);
-        return;
-      }
-
-      const tokenResult = await user.getIdTokenResult().catch(() => null);
-      const claims = tokenResult?.claims || {};
-      const email = normalizeEmail(user.email || claims.otpEmail);
-      const isVerifiedUser = Boolean(email && (user.emailVerified || claims.otpVerified === true));
-
-      if (!isVerifiedUser) {
-        setAppGateState(false);
-        clearSessionVerified();
-        await signOut(auth).catch(() => null);
-        $("app-main").classList.add("hidden");
-        $("auth-gate").classList.remove("hidden");
-        showAppPasswordStage(false);
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
-        return;
-      }
-
-      if (otpRequiredForSession && pendingOtpStage && claims.otpVerified !== true) {
-        $("app-main").classList.add("hidden");
-        $("auth-gate").classList.remove("hidden");
-        showOtpStage(true);
-        return;
-      }
-
-      if (hasValidAppGate(user.uid) && hasValidSession(user.uid)) {
-        appGateUnlocked = true;
-        showAppPasswordStage(false);
-        openMainApp(email);
+    onAuthStateChanged(auth, (user) => {
+      if (user && (isUnlocked || sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1")) {
+        isUnlocked = true;
+        openMainApp();
       } else {
         $("app-main").classList.add("hidden");
         $("auth-gate").classList.remove("hidden");
-        showAppPasswordStage(true);
       }
     });
 
@@ -667,9 +457,9 @@
       return out;
     }
 
-    async function deriveAesKey(schoolNum, userEmail) {
+    async function deriveAesKey(schoolNum, uid) {
       const enc = new TextEncoder();
-      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${normalizeEmail(userEmail)}`;
+      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(uid || "anon")}`;
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: enc.encode(AES_SALT), iterations: 120000, hash: "SHA-256" },
@@ -681,12 +471,9 @@
     }
 
     async function buildNumericEncryptedPayload(item) {
-      const currentEmail = normalizeEmail(auth.currentUser?.email || "");
-      if (!currentEmail) {
-        throw new Error("لا يوجد بريد إلكتروني نشط في الجلسة.");
-      }
+      const user = await ensureAnonymousConnection();
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveAesKey(item.schoolNum, currentEmail);
+      const key = await deriveAesKey(item.schoolNum, user.uid);
       const record = {
         s: cleanDigits(item.schoolNum),
         p: normalizePin(item.pin),
@@ -728,13 +515,7 @@
         try { await document.fonts.ready; } catch (_) {}
       }
 
-      const studentName = cleanText(item?.title || "تلميذ");
-      const metaParts = [
-        item?.roleLabel || "",
-        item?.classNum ? `قسم ${item.classNum}` : "",
-        item?.studentNum ? `رقم ${item.studentNum}` : ""
-      ].filter(Boolean);
-      const subtitle = metaParts.join(" • ");
+      const fullName = cleanText(item?.title || "تلميذ");
 
       return new Promise((resolve) => {
         $("qr-source").innerHTML = "";
@@ -749,7 +530,7 @@
 
         const canvas = targetCanvas || $("qr-canvas");
         const logicalW = 320;
-        const logicalH = 400;
+        const logicalH = 372;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
         canvas.width = logicalW * dpr;
         canvas.height = logicalH * dpr;
@@ -769,38 +550,20 @@
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
-            ctx.strokeStyle = "#cbd5e1";
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(4, 4, logicalW - 8, logicalH - 8);
-
-            const qrSize = 264;
+            const qrSize = 296;
             const qrX = (logicalW - qrSize) / 2;
-            const qrY = 18;
+            const qrY = 12;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            const dividerY = qrY + qrSize + 16;
-            ctx.strokeStyle = "#e2e8f0";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(28, dividerY);
-            ctx.lineTo(logicalW - 28, dividerY);
-            ctx.stroke();
-
-            const maxTextW = logicalW - 32;
-            const nameSize = fitFontSize(ctx, studentName, maxTextW, 24, 15);
+            const maxTextW = logicalW - 24;
+            const nameSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
-            ctx.fillStyle = "#0c3559";
+            ctx.fillStyle = "#000000";
             ctx.font = `800 ${nameSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(studentName, logicalW / 2, dividerY + 28, maxTextW);
-
-            if (subtitle) {
-              ctx.fillStyle = "#475569";
-              ctx.font = "700 13px 'Tajawal', 'Inter', sans-serif";
-              ctx.fillText(subtitle, logicalW / 2, dividerY + 56, maxTextW);
-            }
+            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 28, maxTextW);
 
             ctx.restore();
             return resolve(canvas);
@@ -822,7 +585,6 @@
       $("selected-role").textContent = item.roleLabel;
       $("selected-name").textContent = `${item.title}${item.studentNum ? ` — رقم التلميذ: ${item.studentNum}` : ""}`;
       $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
-      $("qr-student-name").textContent = item.title;
       $("selected-url").value = numericCipher;
       await renderQrCanvas(numericCipher, item, $("qr-canvas"));
       $("qr-panel").classList.remove("hidden");
@@ -921,6 +683,7 @@
       const seen = new Set();
 
       try {
+        await ensureAnonymousConnection();
         for (const colName of ["parent_cards", "students"]) {
           const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
           sSnap?.forEach((d) => {
@@ -1028,6 +791,24 @@
       });
     });
 
+    $("print-single-qr-btn").addEventListener("click", async () => {
+      if (!selectedItem) return;
+      const sheet = $("print-sheet");
+      sheet.innerHTML = "";
+      const tempCanvas = document.createElement("canvas");
+      const cipher = await buildNumericEncryptedPayload(selectedItem);
+      await renderQrCanvas(cipher, selectedItem, tempCanvas);
+
+      const card = document.createElement("div");
+      card.className = "print-card";
+      const img = document.createElement("img");
+      img.src = tempCanvas.toDataURL("image/png");
+      img.className = "w-[260px] h-auto mx-auto block";
+      card.appendChild(img);
+      sheet.appendChild(card);
+      window.print();
+    });
+
     async function ensureBatchItems() {
       if (!lastResults.length) {
         await runStudentSearch();
@@ -1082,7 +863,7 @@
       sheet.innerHTML = "";
       const tempCanvas = document.createElement("canvas");
 
-      $("batch-progress").textContent = "جاري تجهيز لوحة الطباعة...";
+      $("batch-progress").textContent = "جاري تجهيز مربعات QR للطباعة...";
       for (let i = 0; i < items.length; i++) {
         const item = items[i];
         const cipher = await buildNumericEncryptedPayload(item);
@@ -1097,7 +878,7 @@
         sheet.appendChild(card);
       }
 
-      $("batch-progress").textContent = `جاهز للطباعة (${items.length} بطاقة)`;
+      $("batch-progress").textContent = `جاهز للطباعة (${items.length} مربع)`;
       window.print();
     });
   </script>
