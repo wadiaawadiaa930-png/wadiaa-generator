@@ -213,7 +213,7 @@
 
       <div class="flex flex-wrap items-center gap-2">
         <button id="batch-download-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-          ⬇️ تحميل كل QR جماعي (PNG)
+          ⬇️ حفظ كل QR جماعي (PNG)
         </button>
         <button id="batch-print-btn" type="button" class="px-4 py-2.5 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
           🖨️ طباعة مربعات QR (A4 / PDF)
@@ -253,7 +253,7 @@
           <input id="selected-url" type="text" readonly dir="ltr" class="w-full px-3 py-2 text-xs font-mono rounded-xl border bg-white" style="border-color: var(--border);" />
           <div class="grid grid-cols-3 gap-2">
             <button id="download-qr-btn" type="button" class="py-2.5 px-2 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-              تحميل PNG
+              حفظ PNG
             </button>
             <button id="print-single-qr-btn" type="button" class="py-2.5 px-2 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
               طباعة المربع
@@ -345,6 +345,7 @@
     let debounceTimer = null;
     let isAuthorizedAdmin = false;
     let authCheckSeq = 0;
+    let batchDirHandle = null;
     let passUnlocked = (() => {
       try { return sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1"; } catch { return false; }
     })();
@@ -404,6 +405,41 @@
         } catch (_) {}
       }
       return false;
+    }
+
+    async function pickBatchDirectoryIfSupported() {
+      if (typeof window.showDirectoryPicker !== "function") return null;
+      try {
+        return await window.showDirectoryPicker({ mode: "readwrite" });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function saveBlobToDevice(blob, fileName, dirHandle = null) {
+      if (!blob) return false;
+
+      if (dirHandle) {
+        try {
+          const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return true;
+        } catch (_) {
+          // fallback إلى التحميل المباشر عبر المتصفح
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return true;
     }
 
     $("app-pass-form").addEventListener("submit", (e) => {
@@ -504,6 +540,7 @@
       closeSettingsMenu();
       isAuthorizedAdmin = false;
       passUnlocked = false;
+      batchDirHandle = null;
       try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
       await signOut(auth).catch(() => null);
       syncScreens();
@@ -909,18 +946,13 @@
       }
     });
 
-    $("download-qr-btn").addEventListener("click", () => {
+    $("download-qr-btn").addEventListener("click", async () => {
       if (!selectedItem) return;
-      $("qr-canvas").toBlob((blob) => {
-        if (!blob) return;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `wadiaa-${safeFileName(selectedItem.title)}-${selectedItem.studentNum || selectedItem.schoolNum}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast("تم تحميل صورة QR");
-      });
+      const fileName = `wadiaa-${safeFileName(selectedItem.title)}-${selectedItem.studentNum || selectedItem.schoolNum}.png`;
+      const blob = await new Promise((res) => $("qr-canvas").toBlob(res, "image/png"));
+      if (!blob) return;
+      await saveBlobToDevice(blob, fileName, null);
+      showToast("تم حفظ صورة QR");
     });
 
     $("print-single-qr-btn").addEventListener("click", async () => {
@@ -949,34 +981,34 @@
     $("batch-download-btn").addEventListener("click", async () => {
       const items = await ensureBatchItems();
       if (!items.length) {
-        showToast("لا توجد نتائج لتحميلها");
+        showToast("لا توجد نتائج لحفظها");
         return;
       }
 
       const btn = $("batch-download-btn");
       btn.disabled = true;
       const tempCanvas = document.createElement("canvas");
+      batchDirHandle = await pickBatchDirectoryIfSupported();
 
       try {
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
-          $("batch-progress").textContent = `جاري التحميل ${i + 1} من ${items.length}...`;
+          $("batch-progress").textContent = `جاري الحفظ ${i + 1} من ${items.length}...`;
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, item, tempCanvas);
 
           const blob = await new Promise((res) => tempCanvas.toBlob(res, "image/png"));
-          if (blob) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `wadiaa-${item.schoolNum}-${item.studentNum || i + 1}-${safeFileName(item.title)}.png`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1200);
+          const fileName = `wadiaa-${item.schoolNum}-${item.studentNum || i + 1}-${safeFileName(item.title)}.png`;
+          await saveBlobToDevice(blob, fileName, batchDirHandle);
+
+          if (!batchDirHandle) {
+            await new Promise((r) => setTimeout(r, 260));
           }
-          await new Promise((r) => setTimeout(r, 260));
         }
-        $("batch-progress").textContent = `اكتمل تحميل ${items.length} بطاقة QR`;
-        showToast("تم تحميل جميع رموز QR");
+        $("batch-progress").textContent = batchDirHandle
+          ? `تم حفظ ${items.length} بطاقة في المجلد المختار`
+          : `اكتمل تحميل ${items.length} بطاقة QR`;
+        showToast("تم حفظ جميع رموز QR");
       } finally {
         btn.disabled = false;
       }
