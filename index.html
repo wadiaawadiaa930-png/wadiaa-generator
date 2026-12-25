@@ -81,7 +81,7 @@
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
       <h1 class="text-lg font-extrabold" style="color: var(--navy);">تسجيل الدخول — مولد وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">أدخل حساب بريد إلكتروني مسجّل في Firebase</p>
+      <p class="text-xs font-bold text-slate-500">حساب بريد إلكتروني عادي مؤكد في Firebase (غير مخصص للمعلم أو المدير أو الأدوار المقيدة)</p>
     </div>
 
     <!-- المرحلة 1: البريد وكلمة المرور -->
@@ -277,7 +277,7 @@
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCustomToken, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, doc, getDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
     const firebaseConfig = {
@@ -295,6 +295,15 @@
     const NUMERIC_HEADER = "9";
     const OTP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
     const OTP_SESSION_KEY = "wadiaa_otp_verified_session";
+
+    // مجموعات الأدوار المستبعدة من المولّد (أضف مجموعات الحارس/المنبه هنا إن وجدت)
+    const RESTRICTED_ROLE_COLLECTIONS = [
+      "users",
+      "school_teachers",
+      "director_users",
+      "school_directors",
+      "parent_users"
+    ];
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
@@ -386,6 +395,26 @@
       if (show) $("otp-code-input").focus();
     }
 
+    async function isRestrictedRoleAccount(user, claims = {}) {
+      if (claims.teacher === true || claims.director === true || claims.parent === true || claims.guard === true || claims.alert === true) {
+        return true;
+      }
+      if (typeof claims.role === "string" && ["teacher", "director", "parent", "guard", "alert"].includes(claims.role.toLowerCase())) {
+        return true;
+      }
+      const checks = await Promise.all(
+        RESTRICTED_ROLE_COLLECTIONS.map(async (colName) => {
+          try {
+            const snap = await getDoc(doc(db, colName, user.uid));
+            return snap.exists();
+          } catch (_) {
+            return false;
+          }
+        })
+      );
+      return checks.some(Boolean);
+    }
+
     $("settings-gear-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       const menu = $("settings-menu");
@@ -431,6 +460,14 @@
           clearSessionVerified();
           await signOut(auth);
           $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
+          return;
+        }
+
+        const tokenResult = await cred.user.getIdTokenResult().catch(() => null);
+        if (await isRestrictedRoleAccount(cred.user, tokenResult?.claims || {})) {
+          clearSessionVerified();
+          await signOut(auth);
+          $("auth-status").textContent = "هذا الحساب مرتبط بدور مستبعد (معلم/مدير/ولي أمر أو دور مقيد).";
           return;
         }
 
@@ -534,6 +571,17 @@
         return;
       }
 
+      if (await isRestrictedRoleAccount(user, claims)) {
+        clearSessionVerified();
+        await signOut(auth).catch(() => null);
+        $("auth-gate").classList.remove("hidden");
+        $("app-main").classList.add("hidden");
+        showOtpStage(false);
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = "هذا الحساب مرتبط بدور مستبعد (معلم/مدير/ولي أمر أو دور مقيد).";
+        return;
+      }
+
       if (otpRequiredForSession && pendingOtpStage && claims.otpVerified !== true) {
         $("auth-gate").classList.remove("hidden");
         $("app-main").classList.add("hidden");
@@ -610,7 +658,10 @@
     }
 
     async function buildNumericEncryptedPayload(item) {
-      const currentEmail = normalizeEmail(auth.currentUser?.email || item.parentEmail || "");
+      const currentEmail = normalizeEmail(auth.currentUser?.email || "");
+      if (!currentEmail) {
+        throw new Error("لا يوجد بريد إلكتروني نشط في الجلسة.");
+      }
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(item.schoolNum, currentEmail);
       const record = {
