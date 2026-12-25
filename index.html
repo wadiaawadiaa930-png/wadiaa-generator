@@ -64,6 +64,14 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+
+    @media print {
+      body { background: #fff !important; padding: 0 !important; }
+      #auth-gate, header, #mode-tabs, #individual-controls, #batch-controls, #search-bar, #results-section, #qr-panel, .toast { display: none !important; }
+      #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; }
+      #print-sheet { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      .print-card { break-inside: avoid; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
+    }
   </style>
 </head>
 <body class="p-4 sm:p-6 flex justify-center">
@@ -100,7 +108,7 @@
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
         <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR — مولد التلاميذ</h1>
-        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — متطابق مع المدرسة والـ PIN والمستوى الدراسي</p>
+        <p class="text-xs font-bold text-slate-500">تشفير رقمي بحت AES-256-GCM — فردي وجماعي</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح للتعبئة</span>
@@ -125,7 +133,18 @@
       </div>
     </header>
 
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <!-- الخانتان الأساسيتان: فردي / جماعي -->
+    <div id="mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
+      <button id="tab-individual" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white">
+        👤 خانة الفردي
+      </button>
+      <button id="tab-batch" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white">
+        👥 خانة الجماعي
+      </button>
+    </div>
+
+    <!-- حقول الفردي -->
+    <section id="individual-controls" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
       <div>
         <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
         <input id="school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
@@ -148,7 +167,38 @@
       </div>
     </section>
 
-    <div class="flex items-center justify-between gap-2 flex-wrap">
+    <!-- حقول الجماعي -->
+    <section id="batch-controls" class="hidden space-y-3 rounded-2xl border p-4 bg-slate-50" style="border-color: var(--border);">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label for="batch-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">1. رقم المدرسة</label>
+          <input id="batch-school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020"
+            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
+        </div>
+        <div>
+          <label for="batch-pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">2. رقم PIN (اختياري)</label>
+          <input id="batch-pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="كل المعلمين إذا تُرك فارغاً"
+            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
+        </div>
+        <div>
+          <label for="batch-class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">3. المستوى / القسم (اختياري)</label>
+          <input id="batch-class-input" type="text" dir="auto" placeholder="مثال: 5AP1"
+            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="batch-download-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+          ⬇️ تحميل كل QR جماعي (PNG)
+        </button>
+        <button id="batch-print-btn" type="button" class="px-4 py-2.5 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
+          🖨️ تجهيز لوحة طباعة (A4 / PDF)
+        </button>
+        <span id="batch-progress" class="text-xs font-bold text-slate-600"></span>
+      </div>
+    </section>
+
+    <div id="search-bar" class="flex items-center justify-between gap-2 flex-wrap">
       <button id="search-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
         بحث في Firebase
       </button>
@@ -189,6 +239,9 @@
         </div>
       </div>
     </section>
+
+    <!-- لوحة الطباعة الجماعية (تظهر عند الطباعة) -->
+    <section id="print-sheet" class="hidden"></section>
 
     <div id="qr-source"></div>
   </main>
@@ -247,8 +300,10 @@
         .replace(/[\\/:*?"<>|]+/g, "")
         .replace(/\s+/g, "_") || "student";
 
+    let mode = "individual"; // "individual" | "batch"
     let isLocked = false;
     let selectedItem = null;
+    let lastResults = [];
     let debounceTimer = null;
 
     const qrContainer = $("qr-container");
@@ -315,12 +370,12 @@
       }
     });
 
-    onAuthStateChanged(auth, async (user) => {
+    onAuthStateChanged(auth, (user) => {
       const email = normalizeEmail(user?.email);
       const isAuthorized = Boolean(user && email === ALLOWED_EMAIL && user.emailVerified);
 
       if (user && !isAuthorized) {
-        await signOut(auth).catch(() => null);
+        signOut(auth).catch(() => null);
         $("auth-gate").classList.remove("hidden");
         $("app-main").classList.add("hidden");
         $("auth-status").textContent = "الحساب غير معتمد أو غير مؤكد.";
@@ -339,9 +394,31 @@
       }
     });
 
+    function setMode(nextMode) {
+      mode = nextMode;
+      const isInd = mode === "individual";
+      $("tab-individual").className = isInd
+        ? "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white"
+        : "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white";
+      $("tab-batch").className = !isInd
+        ? "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white"
+        : "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white";
+
+      $("individual-controls").classList.toggle("hidden", !isInd);
+      $("batch-controls").classList.toggle("hidden", isInd);
+      if (!isInd) $("qr-panel").classList.add("hidden");
+      runStudentSearch();
+    }
+
+    $("tab-individual").addEventListener("click", () => setMode("individual"));
+    $("tab-batch").addEventListener("click", () => setMode("batch"));
+
     function setLocked(locked) {
       isLocked = locked;
-      [$("school-input"), $("pin-input"), $("class-input"), $("student-input")].forEach((inp) => {
+      [
+        $("school-input"), $("pin-input"), $("class-input"), $("student-input"),
+        $("batch-school-input"), $("batch-pin-input"), $("batch-class-input")
+      ].forEach((inp) => {
         inp.readOnly = locked;
         inp.classList.toggle("locked-input", locked);
       });
@@ -414,7 +491,7 @@
       return size;
     }
 
-    async function drawQrWithLabel(numericCipher, item) {
+    async function renderQrCanvas(numericCipher, item, targetCanvas) {
       if (document.fonts && document.fonts.ready) {
         try { await document.fonts.ready; } catch (_) {}
       }
@@ -438,7 +515,7 @@
           correctLevel: QRCode.CorrectLevel.H
         });
 
-        const canvas = $("qr-canvas");
+        const canvas = targetCanvas || $("qr-canvas");
         const logicalW = 320;
         const logicalH = 400;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -457,7 +534,6 @@
             ctx.save();
             ctx.scale(dpr, dpr);
 
-            // خلفية بيضاء نقية + إطار دقيق
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
@@ -465,14 +541,12 @@
             ctx.lineWidth = 1.5;
             ctx.strokeRect(4, 4, logicalW - 8, logicalH - 8);
 
-            // رسم QR مع Quiet Zone أبيض حوله
             const qrSize = 264;
             const qrX = (logicalW - qrSize) / 2;
             const qrY = 18;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            // خط فاصل خفيف قبل الاسم واللقب
             const dividerY = qrY + qrSize + 16;
             ctx.strokeStyle = "#e2e8f0";
             ctx.lineWidth = 1;
@@ -481,7 +555,6 @@
             ctx.lineTo(logicalW - 28, dividerY);
             ctx.stroke();
 
-            // الاسم واللقب بخط واضح ومتكيف
             const maxTextW = logicalW - 32;
             const nameSize = fitFontSize(ctx, studentName, maxTextW, 24, 15);
             ctx.direction = "rtl";
@@ -491,7 +564,6 @@
             ctx.font = `800 ${nameSize}px 'Tajawal', 'Inter', sans-serif`;
             ctx.fillText(studentName, logicalW / 2, dividerY + 28, maxTextW);
 
-            // سطر تعريفي مختصر تحت الاسم
             if (subtitle) {
               ctx.fillStyle = "#475569";
               ctx.font = "700 13px 'Tajawal', 'Inter', sans-serif";
@@ -499,13 +571,13 @@
             }
 
             ctx.restore();
-            return resolve();
+            return resolve(canvas);
           }
 
           if (attempt < 16) {
             setTimeout(() => tryDraw(attempt + 1), 35);
           } else {
-            resolve();
+            resolve(canvas);
           }
         };
         tryDraw();
@@ -520,7 +592,7 @@
       $("selected-parent-email").textContent = item.parentEmail ? `ولي الأمر: ${item.parentEmail}` : "ولي الأمر: غير مسجل";
       $("qr-student-name").textContent = item.title;
       $("selected-url").value = numericCipher;
-      await drawQrWithLabel(numericCipher, item);
+      await renderQrCanvas(numericCipher, item, $("qr-canvas"));
       $("qr-panel").classList.remove("hidden");
     }
 
@@ -541,6 +613,7 @@
         const nb = parseInt(b.studentNum || "999999", 10);
         return na - nb;
       });
+      lastResults = sorted;
 
       sorted.forEach((item) => {
         const isMatched = highlightStudent && item.studentNum === highlightStudent;
@@ -576,20 +649,38 @@
         badge.textContent = "توليد QR";
 
         btn.append(infoWrap, badge);
-        btn.addEventListener("click", () => renderQrForItem(item));
+        btn.addEventListener("click", () => {
+          setMode("individual");
+          renderQrForItem(item);
+        });
         container.appendChild(btn);
       });
     }
 
+    function getActiveFilters() {
+      if (mode === "batch") {
+        return {
+          schoolNum: cleanDigits($("batch-school-input").value).trim(),
+          pin: normalizePin($("batch-pin-input").value),
+          classFilter: normalizeClassNum($("batch-class-input").value),
+          studentNum: ""
+        };
+      }
+      return {
+        schoolNum: cleanDigits($("school-input").value).trim(),
+        pin: normalizePin($("pin-input").value),
+        classFilter: normalizeClassNum($("class-input").value),
+        studentNum: normalizeStudentNo($("student-input").value)
+      };
+    }
+
     async function runStudentSearch() {
-      const schoolNum = cleanDigits($("school-input").value).trim();
-      const pin = normalizePin($("pin-input").value);
-      const classFilter = normalizeClassNum($("class-input").value);
-      const studentNum = normalizeStudentNo($("student-input").value);
+      const { schoolNum, pin, classFilter, studentNum } = getActiveFilters();
 
       if (!schoolNum) {
         $("status-text").textContent = "أدخل رقم المدرسة للبدء";
         $("results-list").innerHTML = "";
+        lastResults = [];
         return;
       }
 
@@ -647,36 +738,35 @@
         renderResults(items, studentNum);
         $("status-text").textContent = `تم العثور على ${items.length} تلميذ`;
 
-        if (items.length === 1) await renderQrForItem(items[0]);
+        if (mode === "individual" && items.length === 1) {
+          await renderQrForItem(items[0]);
+        }
       } catch (_) {
         $("status-text").textContent = "خطأ في الاتصال بـ Firebase";
       }
     }
 
-    [$("school-input"), $("pin-input"), $("student-input")].forEach((inp) => {
-      inp.addEventListener("input", () => {
-        inp.value = cleanDigits(inp.value);
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(runStudentSearch, 300);
-      });
-      inp.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+    function bindFilterInputs(ids, digitsOnlyIds) {
+      ids.forEach((id) => {
+        const inp = $(id);
+        inp.addEventListener("input", () => {
+          if (digitsOnlyIds.includes(id)) inp.value = cleanDigits(inp.value);
           clearTimeout(debounceTimer);
-          runStudentSearch();
-        }
+          debounceTimer = setTimeout(runStudentSearch, 300);
+        });
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            clearTimeout(debounceTimer);
+            runStudentSearch();
+          }
+        });
       });
-    });
+    }
 
-    $("class-input").addEventListener("input", () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(runStudentSearch, 300);
-    });
-    $("class-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        clearTimeout(debounceTimer);
-        runStudentSearch();
-      }
-    });
+    bindFilterInputs(
+      ["school-input", "pin-input", "class-input", "student-input", "batch-school-input", "batch-pin-input", "batch-class-input"],
+      ["school-input", "pin-input", "student-input", "batch-school-input", "batch-pin-input"]
+    );
 
     $("search-btn").addEventListener("click", runStudentSearch);
     $("close-qr-btn").addEventListener("click", () => $("qr-panel").classList.add("hidden"));
@@ -704,6 +794,79 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         showToast("تم تحميل صورة QR");
       });
+    });
+
+    async function ensureBatchItems() {
+      if (!lastResults.length) {
+        await runStudentSearch();
+      }
+      return lastResults;
+    }
+
+    $("batch-download-btn").addEventListener("click", async () => {
+      const items = await ensureBatchItems();
+      if (!items.length) {
+        showToast("لا توجد نتائج لتحميلها");
+        return;
+      }
+
+      const btn = $("batch-download-btn");
+      btn.disabled = true;
+      const tempCanvas = document.createElement("canvas");
+
+      try {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          $("batch-progress").textContent = `جاري التحميل ${i + 1} من ${items.length}...`;
+          const cipher = await buildNumericEncryptedPayload(item);
+          await renderQrCanvas(cipher, item, tempCanvas);
+
+          const blob = await new Promise((res) => tempCanvas.toBlob(res, "image/png"));
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `wadiaa-${item.schoolNum}-${item.studentNum || i + 1}-${safeFileName(item.title)}.png`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1200);
+          }
+          await new Promise((r) => setTimeout(r, 260));
+        }
+        $("batch-progress").textContent = `اكتمل تحميل ${items.length} بطاقة QR`;
+        showToast("تم تحميل جميع رموز QR");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("batch-print-btn").addEventListener("click", async () => {
+      const items = await ensureBatchItems();
+      if (!items.length) {
+        showToast("لا توجد نتائج للطباعة");
+        return;
+      }
+
+      const sheet = $("print-sheet");
+      sheet.innerHTML = "";
+      const tempCanvas = document.createElement("canvas");
+
+      $("batch-progress").textContent = "جاري تجهيز لوحة الطباعة...";
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const cipher = await buildNumericEncryptedPayload(item);
+        await renderQrCanvas(cipher, item, tempCanvas);
+
+        const card = document.createElement("div");
+        card.className = "print-card";
+        const img = document.createElement("img");
+        img.src = tempCanvas.toDataURL("image/png");
+        img.className = "w-full h-auto block";
+        card.appendChild(img);
+        sheet.appendChild(card);
+      }
+
+      $("batch-progress").textContent = `جاهز للطباعة (${items.length} بطاقة)`;
+      window.print();
     });
   </script>
 </body>
