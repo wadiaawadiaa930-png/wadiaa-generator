@@ -84,6 +84,7 @@
       <p class="text-xs font-bold text-slate-500">مخصص للحساب المعتمد: Wadiaawadiaa930@gmail.com</p>
     </div>
 
+    <!-- المرحلة 1: البريد وكلمة المرور -->
     <form id="auth-form" class="space-y-3">
       <div>
         <label for="auth-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
@@ -96,14 +97,37 @@
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <button id="auth-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        دخول
+        دخول وإرسال رمز OTP
+      </button>
+    </form>
+
+    <!-- المرحلة 2: تأكيد رمز OTP المرسل إلى البريد -->
+    <form id="otp-form" class="hidden space-y-3 pt-2 border-t" style="border-color: var(--border);">
+      <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">
+        تم إرسال رمز تحقق من 6 أرقام إلى بريدك المعتمد. أدخله لإتمام الدخول.
+      </div>
+      <div>
+        <label for="otp-code-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رمز التحقق (OTP)</label>
+        <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" dir="ltr" required placeholder="000000"
+          class="w-full px-3 py-2.5 text-center text-lg tracking-[0.35em] font-extrabold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="otp-verify-btn" type="submit" class="py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+          تأكيد الرمز
+        </button>
+        <button id="otp-resend-btn" type="button" class="py-2.5 rounded-xl border bg-slate-50 text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
+          إعادة الإرسال
+        </button>
+      </div>
+      <button id="otp-cancel-btn" type="button" class="w-full py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer">
+        إلغاء وتسجيل الخروج
       </button>
     </form>
 
     <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
   </section>
 
-  <!-- التطبيق الرئيسي (يظهر فقط بعد التحقق من البريد المعتمد) -->
+  <!-- التطبيق الرئيسي (يظهر فقط بعد التحقق من البريد المعتمد + OTP) -->
   <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
     <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
       <div>
@@ -248,8 +272,9 @@
 
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCustomToken, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
     import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
@@ -265,10 +290,15 @@
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
+    const OTP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+    const OTP_SESSION_KEY = "wadiaa_otp_verified_session";
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const functions = getFunctions(app, "europe-west1");
+    const sendAdminLoginOtp = httpsCallable(functions, "sendAdminLoginOtp");
+    const verifyAdminLoginOtp = httpsCallable(functions, "verifyAdminLoginOtp");
 
     const $ = (id) => document.getElementById(id);
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
@@ -300,11 +330,12 @@
         .replace(/[\\/:*?"<>|]+/g, "")
         .replace(/\s+/g, "_") || "student";
 
-    let mode = "individual"; // "individual" | "batch"
+    let mode = "individual";
     let isLocked = false;
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
+    let pendingOtpStage = false;
 
     const qrContainer = $("qr-container");
     ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
@@ -325,6 +356,32 @@
       $("settings-gear-btn").setAttribute("aria-expanded", "false");
     }
 
+    function markOtpSessionVerified(uid) {
+      sessionStorage.setItem(OTP_SESSION_KEY, JSON.stringify({ uid, verifiedAt: Date.now() }));
+    }
+
+    function clearOtpSessionVerified() {
+      sessionStorage.removeItem(OTP_SESSION_KEY);
+    }
+
+    function hasValidOtpSession(uid) {
+      try {
+        const raw = sessionStorage.getItem(OTP_SESSION_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        return parsed?.uid === uid && (Date.now() - Number(parsed?.verifiedAt || 0)) < OTP_SESSION_TTL_MS;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function showOtpStage(show) {
+      pendingOtpStage = show;
+      $("auth-form").classList.toggle("hidden", show);
+      $("otp-form").classList.toggle("hidden", !show);
+      if (show) $("otp-code-input").focus();
+    }
+
     $("settings-gear-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       const menu = $("settings-menu");
@@ -339,11 +396,16 @@
       }
     });
 
-    $("logout-btn").addEventListener("click", async () => {
+    async function performLogout(toastMsg = "تم تسجيل الخروج") {
       closeSettingsMenu();
+      clearOtpSessionVerified();
+      showOtpStage(false);
       await signOut(auth).catch(() => null);
-      showToast("تم تسجيل الخروج");
-    });
+      if (toastMsg) showToast(toastMsg);
+    }
+
+    $("logout-btn").addEventListener("click", () => performLogout("تم تسجيل الخروج"));
+    $("otp-cancel-btn").addEventListener("click", () => performLogout("تم إلغاء عملية الدخول"));
 
     $("auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -360,38 +422,120 @@
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         if (!cred.user.emailVerified) {
+          clearOtpSessionVerified();
           await signOut(auth);
           $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
+          return;
         }
-      } catch (_) {
-        $("auth-status").textContent = "تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.";
+
+        await sendAdminLoginOtp({});
+        showOtpStage(true);
+        $("auth-status").className = "text-xs font-bold text-emerald-700 min-h-[18px]";
+        $("auth-status").textContent = "تم إرسال رمز OTP إلى البريد الإلكتروني.";
+      } catch (err) {
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = err?.message || "تعذر تسجيل الدخول أو إرسال رمز OTP.";
       } finally {
         $("auth-submit-btn").disabled = false;
       }
     });
 
-    onAuthStateChanged(auth, (user) => {
-      const email = normalizeEmail(user?.email);
-      const isAuthorized = Boolean(user && email === ALLOWED_EMAIL && user.emailVerified);
+    $("otp-code-input").addEventListener("input", () => {
+      $("otp-code-input").value = cleanDigits($("otp-code-input").value).slice(0, 6);
+    });
 
-      if (user && !isAuthorized) {
-        signOut(auth).catch(() => null);
-        $("auth-gate").classList.remove("hidden");
-        $("app-main").classList.add("hidden");
-        $("auth-status").textContent = "الحساب غير معتمد أو غير مؤكد.";
+    $("otp-resend-btn").addEventListener("click", async () => {
+      $("auth-status").textContent = "";
+      $("otp-resend-btn").disabled = true;
+      try {
+        await sendAdminLoginOtp({});
+        $("auth-status").className = "text-xs font-bold text-emerald-700 min-h-[18px]";
+        $("auth-status").textContent = "تمت إعادة إرسال رمز OTP.";
+      } catch (err) {
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = err?.message || "تعذر إعادة إرسال الرمز.";
+      } finally {
+        $("otp-resend-btn").disabled = false;
+      }
+    });
+
+    $("otp-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = cleanDigits($("otp-code-input").value);
+      if (code.length !== 6) {
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = "أدخل رمزاً مكوّناً من 6 أرقام.";
         return;
       }
 
-      if (isAuthorized) {
+      $("otp-verify-btn").disabled = true;
+      $("auth-status").textContent = "";
+      try {
+        const res = await verifyAdminLoginOtp({ code });
+        const customToken = res?.data?.customToken;
+        if (!customToken) {
+          throw new Error("لم يتم استلام رمز الجلسة.");
+        }
+        const cred = await signInWithCustomToken(auth, customToken);
+        markOtpSessionVerified(cred.user.uid);
+        showOtpStage(false);
+        $("otp-code-input").value = "";
         $("auth-gate").classList.add("hidden");
         $("app-main").classList.remove("hidden");
-        $("auth-user-email").textContent = user.email;
-        $("auth-status").textContent = "";
-      } else {
+        $("auth-user-email").textContent = ALLOWED_EMAIL;
+        showToast("تم التحقق من OTP بنجاح");
+      } catch (err) {
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = err?.message || "رمز التحقق غير صحيح أو منتهي الصلاحية.";
+      } finally {
+        $("otp-verify-btn").disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
         closeSettingsMenu();
         $("app-main").classList.add("hidden");
         $("auth-gate").classList.remove("hidden");
+        if (!pendingOtpStage) showOtpStage(false);
+        return;
       }
+
+      const tokenResult = await user.getIdTokenResult().catch(() => null);
+      const claims = tokenResult?.claims || {};
+      const email = normalizeEmail(user.email || claims.otpEmail);
+      const isEmailAdmin = email === ALLOWED_EMAIL && user.emailVerified;
+      const isOtpTokenAdmin = claims.otpVerified === true && normalizeEmail(claims.otpEmail) === ALLOWED_EMAIL;
+
+      if (isOtpTokenAdmin) {
+        markOtpSessionVerified(user.uid);
+      }
+
+      const isAuthorized = (isEmailAdmin || isOtpTokenAdmin) && hasValidOtpSession(user.uid);
+
+      if (isAuthorized) {
+        showOtpStage(false);
+        $("auth-gate").classList.add("hidden");
+        $("app-main").classList.remove("hidden");
+        $("auth-user-email").textContent = ALLOWED_EMAIL;
+        $("auth-status").textContent = "";
+        return;
+      }
+
+      if (isEmailAdmin && pendingOtpStage) {
+        $("auth-gate").classList.remove("hidden");
+        $("app-main").classList.add("hidden");
+        showOtpStage(true);
+        return;
+      }
+
+      clearOtpSessionVerified();
+      await signOut(auth).catch(() => null);
+      $("auth-gate").classList.remove("hidden");
+      $("app-main").classList.add("hidden");
+      showOtpStage(false);
+      $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+      $("auth-status").textContent = "يرجى إتمام تسجيل الدخول وتأكيد رمز OTP.";
     });
 
     function setMode(nextMode) {
