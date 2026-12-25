@@ -81,7 +81,7 @@
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
       <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — مولد وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح واجهة تسجيل الدخول أو إنشاء حساب Admin</p>
+      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح واجهة تسجيل الدخول للأدمن</p>
     </div>
 
     <form id="app-pass-form" class="space-y-3" autocomplete="off">
@@ -102,25 +102,16 @@
     <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border);">
       <div>
         <h2 class="text-lg font-extrabold" style="color: var(--navy);">حساب الإدارة (Admin)</h2>
-        <p class="text-xs font-bold text-slate-500">سجّل دخولك أو أنشئ حساباً جديداً بصلاحية admin</p>
+        <p class="text-xs font-bold text-slate-500">الدخول متاح فقط للإيميلات المسجلة كأدمن</p>
       </div>
       <button id="back-to-pass-btn" type="button" class="text-xs font-extrabold px-2.5 py-1.5 rounded-lg border bg-slate-50 text-slate-700 cursor-pointer" style="border-color: var(--border);">
         قفل
       </button>
     </div>
 
-    <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
-      <button id="tab-auth-login" type="button" class="py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white">
-        تسجيل الدخول
-      </button>
-      <button id="tab-auth-signup" type="button" class="py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white">
-        إنشاء حساب Admin
-      </button>
-    </div>
-
     <form id="admin-login-form" class="space-y-3" autocomplete="off">
       <div>
-        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
+        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني للأدمن</label>
         <input id="login-email" type="email" dir="ltr" required placeholder="admin@example.com"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
@@ -131,27 +122,6 @@
       </div>
       <button id="login-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
         دخول
-      </button>
-    </form>
-
-    <form id="admin-signup-form" class="hidden space-y-3" autocomplete="off">
-      <div>
-        <label for="signup-name" class="block text-xs font-extrabold text-[#0c3559] mb-1">الاسم الكامل (اختياري)</label>
-        <input id="signup-name" type="text" placeholder="مشرف النظام"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="signup-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
-        <input id="signup-email" type="email" dir="ltr" required placeholder="admin@example.com"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="signup-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور (6 أحرف فأكثر)</label>
-        <input id="signup-password" type="password" dir="ltr" required minlength="6" placeholder="••••••••"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <button id="signup-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-        إنشاء حساب Admin
       </button>
     </form>
 
@@ -305,17 +275,14 @@
     import {
       getAuth,
       onAuthStateChanged,
-      createUserWithEmailAndPassword,
       signInWithEmailAndPassword,
-      sendEmailVerification,
       signOut
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
     import {
       getFirestore,
       collection,
       doc,
-      setDoc,
-      serverTimestamp,
+      getDoc,
       query,
       where,
       getDocs
@@ -376,6 +343,8 @@
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
+    let isAuthorizedAdmin = false;
+    let authCheckSeq = 0;
     let passUnlocked = (() => {
       try { return sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1"; } catch { return false; }
     })();
@@ -401,30 +370,41 @@
 
     function syncScreens() {
       const user = auth.currentUser;
+      const canEnter = Boolean(user) && isAuthorizedAdmin;
       $("auth-gate").classList.toggle("hidden", passUnlocked);
-      $("account-gate").classList.toggle("hidden", !passUnlocked || Boolean(user));
-      $("app-main").classList.toggle("hidden", !passUnlocked || !user);
+      $("account-gate").classList.toggle("hidden", !passUnlocked || canEnter);
+      $("app-main").classList.toggle("hidden", !passUnlocked || !canEnter);
 
-      if (user) {
+      if (canEnter && user) {
         $("admin-session-info").textContent = `Admin: ${user.email || user.uid} — AES-256-GCM`;
       }
     }
 
-    function setAuthMode(tab) {
-      const isLogin = tab === "login";
-      $("tab-auth-login").className = isLogin
-        ? "py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white"
-        : "py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white";
-      $("tab-auth-signup").className = !isLogin
-        ? "py-2 rounded-lg text-xs font-extrabold cursor-pointer bg-[#0c3559] text-white"
-        : "py-2 rounded-lg text-xs font-extrabold cursor-pointer text-[#0c3559] hover:bg-white";
-      $("admin-login-form").classList.toggle("hidden", !isLogin);
-      $("admin-signup-form").classList.toggle("hidden", isLogin);
-      $("account-status").textContent = "";
-    }
+    async function verifyAdminAccount(user) {
+      if (!user) return false;
+      const emailLower = normalizeEmail(user.email);
+      try {
+        const tokenRes = await user.getIdTokenResult();
+        if (tokenRes?.claims?.admin === true) return true;
+      } catch (_) {}
 
-    $("tab-auth-login").addEventListener("click", () => setAuthMode("login"));
-    $("tab-auth-signup").addEventListener("click", () => setAuthMode("signup"));
+      if (!user.emailVerified) return false;
+
+      const refs = [doc(db, "admins", user.uid)];
+      if (emailLower) refs.push(doc(db, "admins", emailLower));
+
+      for (const ref of refs) {
+        try {
+          const snap = await getDoc(ref);
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            const docEmail = normalizeEmail(data.email);
+            if (!docEmail || docEmail === emailLower) return true;
+          }
+        } catch (_) {}
+      }
+      return false;
+    }
 
     $("app-pass-form").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -440,7 +420,7 @@
       try { sessionStorage.setItem(APP_GATE_SESSION_KEY, "1"); } catch (_) {}
       $("app-access-password").value = "";
       syncScreens();
-      showToast("تم فتح واجهة الحساب");
+      showToast("تم فتح واجهة دخول الأدمن");
     });
 
     $("back-to-pass-btn").addEventListener("click", () => {
@@ -458,14 +438,20 @@
       btn.disabled = true;
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
-        await setDoc(doc(db, "admins", cred.user.uid), {
-          uid: cred.user.uid,
-          email: normalizeEmail(cred.user.email),
-          role: "admin",
-          updatedAt: serverTimestamp()
-        }, { merge: true }).catch(() => null);
+        const ok = await verifyAdminAccount(cred.user);
+        if (!ok) {
+          isAuthorizedAdmin = false;
+          await signOut(auth).catch(() => null);
+          $("account-status").textContent = "هذا البريد غير مسجل كأدمن أو غير مفعّل.";
+          syncScreens();
+          return;
+        }
+        isAuthorizedAdmin = true;
         syncScreens();
-        showToast("تم تسجيل الدخول");
+        showToast("تم تسجيل الدخول كأدمن");
+        if (cleanDigits($("school-input").value || $("batch-school-input").value)) {
+          runStudentSearch();
+        }
       } catch (err) {
         $("account-status").textContent = err?.message || "تعذر تسجيل الدخول.";
       } finally {
@@ -473,38 +459,27 @@
       }
     });
 
-    $("admin-signup-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("signup-submit-btn");
-      const fullName = cleanText($("signup-name").value);
-      const email = normalizeEmail($("signup-email").value);
-      const password = String($("signup-password").value || "");
-      $("account-status").textContent = "";
-      btn.disabled = true;
-      try {
-        const cred = await createUserWithEmailAndPassword(auth, email, password);
-        const uid = cred.user.uid;
-        const adminPayload = {
-          uid,
-          email,
-          fullName,
-          role: "admin",
-          createdAt: serverTimestamp()
-        };
-        await setDoc(doc(db, "admins", uid), adminPayload, { merge: true });
-        await sendEmailVerification(cred.user).catch(() => null);
+    onAuthStateChanged(auth, async (user) => {
+      const seq = ++authCheckSeq;
+      if (!user) {
+        isAuthorizedAdmin = false;
         syncScreens();
-        showToast("تم إنشاء حساب Admin");
-      } catch (err) {
-        $("account-status").textContent = err?.message || "تعذر إنشاء الحساب.";
-      } finally {
-        btn.disabled = false;
+        return;
       }
-    });
+      const ok = await verifyAdminAccount(user);
+      if (seq !== authCheckSeq) return;
 
-    onAuthStateChanged(auth, (user) => {
+      if (!ok) {
+        isAuthorizedAdmin = false;
+        await signOut(auth).catch(() => null);
+        $("account-status").textContent = "الدخول مقتصر على الإيميلات المسجلة كأدمن فقط.";
+        syncScreens();
+        return;
+      }
+
+      isAuthorizedAdmin = true;
       syncScreens();
-      if (user && cleanDigits($("school-input").value || $("batch-school-input").value)) {
+      if (cleanDigits($("school-input").value || $("batch-school-input").value)) {
         runStudentSearch();
       }
     });
@@ -527,6 +502,7 @@
 
     $("logout-btn").addEventListener("click", async () => {
       closeSettingsMenu();
+      isAuthorizedAdmin = false;
       passUnlocked = false;
       try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
       await signOut(auth).catch(() => null);
@@ -609,7 +585,7 @@
 
     async function buildNumericEncryptedPayload(item) {
       const user = auth.currentUser;
-      if (!user) throw new Error("يجب تسجيل الدخول أولاً.");
+      if (!user || !isAuthorizedAdmin) throw new Error("الدخول مقتصر على الأدمن.");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(item.schoolNum, user.uid);
       const record = {
@@ -809,8 +785,8 @@
     async function runStudentSearch() {
       const { schoolNum, pin, classFilter, studentNum } = getActiveFilters();
 
-      if (!auth.currentUser) {
-        $("status-text").textContent = "سجّل الدخول أولاً للبحث";
+      if (!auth.currentUser || !isAuthorizedAdmin) {
+        $("status-text").textContent = "سجّل الدخول بحساب أدمن أولاً";
         return;
       }
 
