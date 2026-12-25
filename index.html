@@ -77,14 +77,14 @@
 <body class="p-4 sm:p-6 flex justify-center">
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- بوابة تسجيل الدخول لحساب Firebase عادي -->
+  <!-- بوابة تسجيل الدخول لحساب Firebase عادي + كلمة مرور داخلية للتطبيق -->
   <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
     <div class="space-y-1">
       <h1 class="text-lg font-extrabold" style="color: var(--navy);">تسجيل الدخول — مولد وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">حساب بريد إلكتروني عادي مؤكد في Firebase (غير مخصص للمعلم أو المدير أو الأدوار المقيدة)</p>
+      <p class="text-xs font-bold text-slate-500">أدخل أي بريد إلكتروني مسجّل ومؤكد في Firebase ثم كلمة مرور التطبيق</p>
     </div>
 
-    <!-- المرحلة 1: البريد وكلمة المرور -->
+    <!-- المرحلة 1: البريد وكلمة مرور Firebase -->
     <form id="auth-form" class="space-y-3">
       <div>
         <label for="auth-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
@@ -92,7 +92,7 @@
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
       <div>
-        <label for="auth-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور</label>
+        <label for="auth-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة مرور الحساب</label>
         <input id="auth-password" type="password" dir="ltr" required placeholder="أدخل كلمة المرور"
           class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
       </div>
@@ -101,11 +101,29 @@
         تفعيل التحقق الثنائي OTP عبر Cloud Functions (إذا كانت الدوال منشورة)
       </label>
       <button id="auth-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        تسجيل الدخول
+        متابعة
       </button>
     </form>
 
-    <!-- المرحلة 2: تأكيد رمز OTP المرسل إلى البريد -->
+    <!-- المرحلة 2: كلمة المرور المبرمجة داخل التطبيق -->
+    <form id="app-pass-form" class="hidden space-y-3 pt-2 border-t" style="border-color: var(--border);">
+      <div class="rounded-xl bg-slate-50 border p-3 text-xs font-bold text-[#0c3559]" style="border-color: var(--border);">
+        أدخل كلمة مرور التطبيق للدخول إلى المولّد.
+      </div>
+      <div>
+        <label for="app-access-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة مرور التطبيق</label>
+        <input id="app-access-password" type="password" dir="ltr" required autocomplete="off" data-lpignore="true" placeholder="••••••••••••"
+          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      </div>
+      <button id="app-pass-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
+        دخول إلى التطبيق
+      </button>
+      <button id="app-pass-cancel-btn" type="button" class="w-full py-2 rounded-xl text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer">
+        إلغاء وتسجيل الخروج
+      </button>
+    </form>
+
+    <!-- المرحلة 3 (اختيارية): تأكيد رمز OTP المرسل إلى البريد -->
     <form id="otp-form" class="hidden space-y-3 pt-2 border-t" style="border-color: var(--border);">
       <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">
         تم إرسال رمز تحقق من 6 أرقام إلى بريدك. أدخله لإتمام الدخول.
@@ -277,7 +295,7 @@
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signInWithCustomToken, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-    import { getFirestore, collection, doc, getDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-functions.js";
 
     const firebaseConfig = {
@@ -293,17 +311,10 @@
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
+    const APP_GATE_PASSWORD = "Wadiaa..002231";
+    const APP_GATE_SESSION_KEY = "wadiaa_app_gate_unlocked";
     const OTP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
     const OTP_SESSION_KEY = "wadiaa_otp_verified_session";
-
-    // مجموعات الأدوار المستبعدة من المولّد (أضف مجموعات الحارس/المنبه هنا إن وجدت)
-    const RESTRICTED_ROLE_COLLECTIONS = [
-      "users",
-      "school_teachers",
-      "director_users",
-      "school_directors",
-      "parent_users"
-    ];
 
     const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
     const auth = getAuth(app);
@@ -347,6 +358,7 @@
     let selectedItem = null;
     let lastResults = [];
     let debounceTimer = null;
+    let appGateUnlocked = false;
     let pendingOtpStage = false;
     let otpRequiredForSession = false;
 
@@ -369,6 +381,45 @@
       $("settings-gear-btn").setAttribute("aria-expanded", "false");
     }
 
+    function setAppGateState(unlocked) {
+      appGateUnlocked = unlocked;
+      if (unlocked && auth.currentUser?.uid) {
+        sessionStorage.setItem(APP_GATE_SESSION_KEY, auth.currentUser.uid);
+      } else {
+        sessionStorage.removeItem(APP_GATE_SESSION_KEY);
+      }
+    }
+
+    function hasValidAppGate(uid) {
+      return appGateUnlocked || sessionStorage.getItem(APP_GATE_SESSION_KEY) === uid;
+    }
+
+    function showAppPasswordStage(show) {
+      pendingOtpStage = false;
+      $("auth-form").classList.toggle("hidden", show);
+      $("app-pass-form").classList.toggle("hidden", !show);
+      $("otp-form").classList.add("hidden");
+      if (show) {
+        $("app-access-password").value = "";
+        $("app-access-password").focus();
+      }
+    }
+
+    function showOtpStage(show) {
+      pendingOtpStage = show;
+      $("auth-form").classList.toggle("hidden", show);
+      $("app-pass-form").classList.add("hidden");
+      $("otp-form").classList.toggle("hidden", !show);
+      if (show) $("otp-code-input").focus();
+    }
+
+    function openMainApp(email) {
+      $("auth-gate").classList.add("hidden");
+      $("app-main").classList.remove("hidden");
+      $("auth-user-email").textContent = email || "";
+      $("auth-status").textContent = "";
+    }
+
     function markSessionVerified(uid) {
       sessionStorage.setItem(OTP_SESSION_KEY, JSON.stringify({ uid, verifiedAt: Date.now() }));
     }
@@ -388,33 +439,6 @@
       }
     }
 
-    function showOtpStage(show) {
-      pendingOtpStage = show;
-      $("auth-form").classList.toggle("hidden", show);
-      $("otp-form").classList.toggle("hidden", !show);
-      if (show) $("otp-code-input").focus();
-    }
-
-    async function isRestrictedRoleAccount(user, claims = {}) {
-      if (claims.teacher === true || claims.director === true || claims.parent === true || claims.guard === true || claims.alert === true) {
-        return true;
-      }
-      if (typeof claims.role === "string" && ["teacher", "director", "parent", "guard", "alert"].includes(claims.role.toLowerCase())) {
-        return true;
-      }
-      const checks = await Promise.all(
-        RESTRICTED_ROLE_COLLECTIONS.map(async (colName) => {
-          try {
-            const snap = await getDoc(doc(db, colName, user.uid));
-            return snap.exists();
-          } catch (_) {
-            return false;
-          }
-        })
-      );
-      return checks.some(Boolean);
-    }
-
     $("settings-gear-btn").addEventListener("click", (e) => {
       e.stopPropagation();
       const menu = $("settings-menu");
@@ -431,14 +455,16 @@
 
     async function performLogout(toastMsg = "تم تسجيل الخروج") {
       closeSettingsMenu();
+      setAppGateState(false);
       clearSessionVerified();
       otpRequiredForSession = false;
-      showOtpStage(false);
+      showAppPasswordStage(false);
       await signOut(auth).catch(() => null);
       if (toastMsg) showToast(toastMsg);
     }
 
     $("logout-btn").addEventListener("click", () => performLogout("تم تسجيل الخروج"));
+    $("app-pass-cancel-btn").addEventListener("click", () => performLogout("تم إلغاء عملية الدخول"));
     $("otp-cancel-btn").addEventListener("click", () => performLogout("تم إلغاء عملية الدخول"));
 
     $("auth-form").addEventListener("submit", async (e) => {
@@ -446,6 +472,7 @@
       const email = normalizeEmail($("auth-email").value);
       const password = String($("auth-password").value || "");
       const useOtp = Boolean($("use-otp-checkbox").checked);
+      $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
       $("auth-status").textContent = "";
 
       if (!email) {
@@ -457,17 +484,10 @@
       try {
         const cred = await signInWithEmailAndPassword(auth, email, password);
         if (!cred.user.emailVerified) {
+          setAppGateState(false);
           clearSessionVerified();
           await signOut(auth);
           $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
-          return;
-        }
-
-        const tokenResult = await cred.user.getIdTokenResult().catch(() => null);
-        if (await isRestrictedRoleAccount(cred.user, tokenResult?.claims || {})) {
-          clearSessionVerified();
-          await signOut(auth);
-          $("auth-status").textContent = "هذا الحساب مرتبط بدور مستبعد (معلم/مدير/ولي أمر أو دور مقيد).";
           return;
         }
 
@@ -479,11 +499,9 @@
           $("auth-status").textContent = "تم إرسال رمز OTP إلى البريد الإلكتروني.";
         } else {
           otpRequiredForSession = false;
-          markSessionVerified(cred.user.uid);
-          $("auth-gate").classList.add("hidden");
-          $("app-main").classList.remove("hidden");
-          $("auth-user-email").textContent = cred.user.email || email;
-          showToast("تم تسجيل الدخول");
+          showAppPasswordStage(true);
+          $("auth-status").className = "text-xs font-bold text-[#0b8a74] min-h-[18px]";
+          $("auth-status").textContent = "تم التحقق من الحساب؛ أدخل كلمة مرور التطبيق.";
         }
       } catch (err) {
         $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
@@ -491,6 +509,21 @@
       } finally {
         $("auth-submit-btn").disabled = false;
       }
+    });
+
+    $("app-pass-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const entered = String($("app-access-password").value || "");
+      if (entered !== APP_GATE_PASSWORD) {
+        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
+        $("auth-status").textContent = "كلمة مرور التطبيق غير صحيحة.";
+        return;
+      }
+      setAppGateState(true);
+      if (auth.currentUser?.uid) markSessionVerified(auth.currentUser.uid);
+      showAppPasswordStage(false);
+      openMainApp(auth.currentUser?.email || normalizeEmail($("auth-email").value));
+      showToast("تم الدخول إلى التطبيق");
     });
 
     $("otp-code-input").addEventListener("input", () => {
@@ -532,12 +565,10 @@
         const cred = await signInWithCustomToken(auth, customToken);
         otpRequiredForSession = false;
         markSessionVerified(cred.user.uid);
-        showOtpStage(false);
         $("otp-code-input").value = "";
-        $("auth-gate").classList.add("hidden");
-        $("app-main").classList.remove("hidden");
-        $("auth-user-email").textContent = cred.user.email || normalizeEmail($("auth-email").value);
-        showToast("تم التحقق من OTP بنجاح");
+        showAppPasswordStage(true);
+        $("auth-status").className = "text-xs font-bold text-[#0b8a74] min-h-[18px]";
+        $("auth-status").textContent = "تم التحقق من OTP؛ أدخل كلمة مرور التطبيق.";
       } catch (err) {
         $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
         $("auth-status").textContent = err?.message || "رمز التحقق غير صحيح أو منتهي الصلاحية.";
@@ -549,9 +580,10 @@
     onAuthStateChanged(auth, async (user) => {
       if (!user) {
         closeSettingsMenu();
+        setAppGateState(false);
         $("app-main").classList.add("hidden");
         $("auth-gate").classList.remove("hidden");
-        if (!pendingOtpStage) showOtpStage(false);
+        showAppPasswordStage(false);
         return;
       }
 
@@ -561,41 +593,32 @@
       const isVerifiedUser = Boolean(email && (user.emailVerified || claims.otpVerified === true));
 
       if (!isVerifiedUser) {
+        setAppGateState(false);
         clearSessionVerified();
         await signOut(auth).catch(() => null);
-        $("auth-gate").classList.remove("hidden");
         $("app-main").classList.add("hidden");
-        showOtpStage(false);
+        $("auth-gate").classList.remove("hidden");
+        showAppPasswordStage(false);
         $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
         $("auth-status").textContent = "يرجى تأكيد البريد الإلكتروني في Firebase أولاً.";
         return;
       }
 
-      if (await isRestrictedRoleAccount(user, claims)) {
-        clearSessionVerified();
-        await signOut(auth).catch(() => null);
-        $("auth-gate").classList.remove("hidden");
-        $("app-main").classList.add("hidden");
-        showOtpStage(false);
-        $("auth-status").className = "text-xs font-bold text-rose-600 min-h-[18px]";
-        $("auth-status").textContent = "هذا الحساب مرتبط بدور مستبعد (معلم/مدير/ولي أمر أو دور مقيد).";
-        return;
-      }
-
       if (otpRequiredForSession && pendingOtpStage && claims.otpVerified !== true) {
-        $("auth-gate").classList.remove("hidden");
         $("app-main").classList.add("hidden");
+        $("auth-gate").classList.remove("hidden");
         showOtpStage(true);
         return;
       }
 
-      markSessionVerified(user.uid);
-      if (hasValidSession(user.uid)) {
-        showOtpStage(false);
-        $("auth-gate").classList.add("hidden");
-        $("app-main").classList.remove("hidden");
-        $("auth-user-email").textContent = email;
-        $("auth-status").textContent = "";
+      if (hasValidAppGate(user.uid) && hasValidSession(user.uid)) {
+        appGateUnlocked = true;
+        showAppPasswordStage(false);
+        openMainApp(email);
+      } else {
+        $("app-main").classList.add("hidden");
+        $("auth-gate").classList.remove("hidden");
+        showAppPasswordStage(true);
       }
     });
 
