@@ -3,354 +3,308 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WADIAA | مولد وقارئ وديعة QR للتلاميذ</title>
-  <meta name="theme-color" content="#0c3559" />
-
-  <script src="https://cdn.tailwindcss.com"></script>
+  <title>وديعة أدمن — مولد وقارئ QR المشفر</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
-
   <style>
     :root {
-      --navy: #0c3559;
-      --teal: #0b8a74;
-      --bg: #f4f7fa;
-      --border: #d9e2ec;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --panel: #0b1220;
+      --muted: #94a3b8;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --border: #334155;
     }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: 'Tajawal', 'Inter', system-ui, sans-serif;
-      background: var(--bg);
-      color: #102030;
-    }
-    .locked-input {
-      background: #e9eff5 !important;
-      color: #475569 !important;
-      border-style: dashed !important;
-    }
-    #qr-source { display: none; }
+    * { box-sizing: border-box; font-family: 'Tajawal', 'Inter', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1260px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
-    .readonly-qr {
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-      pointer-events: none;
-      cursor: default;
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .top-left { display: flex; align-items: center; gap: 12px; flex: 1 1 520px; flex-wrap: wrap; }
+    .stat-compact {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 8px 16px; display: flex; align-items: center; gap: 10px; white-space: nowrap;
+    }
+    .stat-compact .num { font-size: 22px; font-weight: 800; color: var(--accent); line-height: 1; }
+    .name-search-wrap { flex: 1 1 260px; min-width: 220px; }
+    .name-search-wrap input { width: 100%; }
+
+    input, select, button {
+      border-radius: 10px; border: 1px solid var(--border); padding: 10px 12px;
+      background: var(--panel); color: var(--text); font-size: 14px;
+    }
+    input { min-width: 130px; }
+    button { cursor: pointer; font-weight: 700; transition: opacity .15s; white-space: nowrap; }
+    button:hover:not(:disabled) { opacity: .9; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-primary { background: #0284c7; border-color: #0284c7; }
+    .btn-ok { background: #15803d; border-color: #15803d; }
+    .btn-warn { background: #b45309; border-color: #b45309; }
+    .btn-bad { background: #b91c1c; border-color: #b91c1c; }
+
+    .gear-box { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .gear-panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px; min-width: 270px;
     }
 
+    .sections-row {
+      display: flex; flex-direction: row; align-items: flex-start; gap: 12px;
+      margin-bottom: 16px; overflow-x: auto; padding-bottom: 4px;
+    }
+    details.box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; flex: 1 1 300px; min-width: 260px;
+    }
+    details.box > summary {
+      list-style: none; cursor: pointer; padding: 14px 16px; font-weight: 800; font-size: 15px;
+      background: #162033; display: flex; justify-content: space-between; align-items: center; user-select: none;
+    }
+    details.box > summary::-webkit-details-marker { display: none; }
+    details.box > summary::after { content: "▾"; color: var(--accent); font-size: 16px; }
+    details.box[open] > summary::after { content: "▴"; }
+    details.box .box-body { padding: 14px 16px; border-top: 1px solid var(--border); }
+
+    .qr-studio {
+      display: grid; grid-template-columns: 340px 1fr; gap: 18px; align-items: start;
+    }
+    @media (max-width: 860px) { .qr-studio { grid-template-columns: 1fr; } }
+    .qr-frame {
+      background: #ffffff; color: #000000; border-radius: 14px; padding: 12px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      border: 2px solid var(--border);
+    }
+    .qr-frame canvas { width: 280px; height: 325px; display: block; }
+    .cipher-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; font-family: monospace; font-size: 12px; color: #bae6fd;
+      word-break: break-all; max-height: 92px; overflow: auto;
+    }
+
+    .table-card { padding: 18px; }
+    .table-wrap {
+      overflow: auto; max-height: 68vh; min-height: 360px;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 12px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+    th { color: var(--muted); font-weight: 700; position: sticky; top: 0; background: #162033; z-index: 1; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-block; }
+    .badge-ok { background: rgba(34,197,94,.18); color: #86efac; }
+    .badge-bad { background: rgba(239,68,68,.18); color: #fca5a5; }
+    .msg { margin-top: 10px; font-size: 13px; color: var(--warn); min-height: 20px; word-break: break-word; }
+    .hidden { display: none !important; }
+    .pager { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 14px; }
+
+    .reader-contacts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
     .contact-btn {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 0.9rem 0.5rem;
-      border-radius: 0.95rem;
-      border: 1px solid var(--border);
-      background: #f8fafc;
-      color: var(--navy);
-      font-size: 0.8rem;
-      font-weight: 800;
-      text-decoration: none;
-      transition: 0.12s ease;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel);
+      color: var(--text); text-decoration: none; font-weight: 800;
     }
-    .contact-btn:hover:not(.off) {
-      background: #eef4f9;
-      border-color: var(--navy);
-    }
-    .contact-btn.off {
-      opacity: 0.35;
-      pointer-events: none;
-    }
+    .contact-btn.off { opacity: .35; pointer-events: none; }
 
     .toast {
-      position: fixed;
-      top: 16px;
-      left: 50%;
-      transform: translateX(-50%) translateY(-12px);
-      background: var(--navy);
-      color: #fff;
-      border: 1.5px solid var(--teal);
-      border-radius: 12px;
-      padding: 9px 16px;
-      font-size: 13px;
-      font-weight: 800;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-      z-index: 9999;
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-14px);
+      background: #0284c7; color: #fff; border-radius: 12px; padding: 10px 18px;
+      font-weight: 800; font-size: 13px; opacity: 0; pointer-events: none; transition: .2s; z-index: 9999;
     }
-    .toast.show {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    /* مقاس متوازن لطباعة بطاقة PVC (CR80: 85.6mm x 54mm) مع مربع QR متوسط */
+    #qr-source { display: none; }
+
     @media print {
       @page { size: 85.6mm 54mm; margin: 0; }
-      body { background: #fff !important; padding: 0 !important; margin: 0 !important; display: block !important; }
-      #teacher-reader-gate, #auth-gate, #account-gate, header, #mode-tabs, #individual-controls, #batch-controls, #results-section, #qr-panel, .toast { display: none !important; }
-      #app-main { border: none !important; box-shadow: none !important; max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+      body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
+      .container > :not(#print-sheet), .toast { display: none !important; }
       #print-sheet {
-        display: flex !important;
-        align-items: center;
-        justify-content: center;
-        width: 85.6mm;
-        height: 54mm;
+        display: flex !important; flex-wrap: wrap; align-items: center; justify-content: center;
+        width: 85.6mm; height: 54mm;
       }
       .print-card {
-        width: 34mm;
-        height: 41mm;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        break-inside: avoid;
-        page-break-after: always;
+        width: 34mm; height: 41mm; display: flex; align-items: center; justify-content: center;
+        break-inside: avoid; page-break-after: always;
       }
-      .print-card img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-      }
+      .print-card img { width: 100%; height: 100%; object-fit: contain; }
     }
   </style>
 </head>
-<body class="p-4 sm:p-6 flex justify-center">
+<body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- وضع قراءة المعلم -->
-  <section id="teacher-reader-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
-    <div class="border-b pb-3" style="border-color: var(--border);">
-      <div class="flex items-center justify-between gap-2">
-        <h1 class="text-lg font-extrabold" style="color: var(--navy);">وضع القراءة — المعلم</h1>
-        <span class="text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-teal-100 text-teal-900">قراءة فقط</span>
+  <div class="container">
+    <!-- وضع قراءة المعلم (قراءة فقط عند المسح) -->
+    <section id="teacherReaderGate" class="card hidden" style="max-width:520px;margin:24px auto;">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;">وضع القراءة — المعلم</h2>
+        <span class="badge badge-ok">قراءة فقط</span>
       </div>
-      <p class="text-xs font-bold text-slate-500 mt-1">يلزم تطابق رقم المدرسة وPIN ورقم التلميذ لفك التشفير</p>
-    </div>
+      <p style="color:var(--muted);font-size:13px;margin:0 0 14px;">
+        يلزم تطابق رقم المدرسة وPIN ورقم التلميذ والمستوى الدراسي لفك التشفير.
+      </p>
+      <form id="teacherVerifyForm" class="row" style="flex-direction:column;align-items:stretch;">
+        <input id="readerSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" required />
+        <input id="readerPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" required />
+        <input id="readerStudentInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" required />
+        <input id="readerClassInput" type="text" dir="auto" placeholder="المستوى الدراسي (مثال: السنة الخامسة أو 5AP1)" required />
+        <input id="readerCipherInput" type="text" inputmode="numeric" dir="ltr" placeholder="الشيفرة الرقمية (تبدأ بـ 9)" required />
+        <button type="submit" class="btn-ok">فك التشفير وعرض الملف</button>
+      </form>
+      <div id="readerError" class="msg"></div>
 
-    <form id="teacher-verify-form" class="space-y-3" autocomplete="off">
-      <div>
-        <label for="reader-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم المدرسة</label>
-        <input id="reader-school-input" type="text" inputmode="numeric" dir="ltr" required placeholder="مثال: 1020"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
+      <div id="readerCardView" class="card hidden" style="background:var(--panel);margin-top:14px;text-align:center;">
+        <div id="readerRole" style="color:var(--accent);font-weight:800;font-size:13px;"></div>
+        <div id="readerName" style="font-size:22px;font-weight:800;margin:6px 0;">—</div>
+        <div id="readerMeta" style="color:var(--muted);font-size:13px;">—</div>
+        <div id="readerSuspendedBox" class="msg hidden" style="color:#fca5a5;">هذا الحساب متوقف بسبب الاشتراك السنوي.</div>
+        <div id="readerContactsGrid" class="reader-contacts">
+          <a id="rTel" class="contact-btn off" href="#">📞 الهاتف</a>
+          <a id="rWa" class="contact-btn off" href="#" target="_blank" rel="noopener noreferrer">💬 الواتساب</a>
+          <a id="rMail" class="contact-btn off" href="#">✉️ الإيميل</a>
+          <a id="rMap" class="contact-btn off" href="#" target="_blank" rel="noopener noreferrer">📍 خرائط جوجل</a>
+        </div>
       </div>
-      <div>
-        <label for="reader-pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم PIN (المعلم)</label>
-        <input id="reader-pin-input" type="text" inputmode="numeric" dir="ltr" required placeholder="مثال: 1"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="reader-student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم التلميذ</label>
-        <input id="reader-student-input" type="text" inputmode="numeric" dir="ltr" required placeholder="مثال: 1"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="reader-cipher-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">الشيفرة الرقمية</label>
-        <input id="reader-cipher-input" type="text" inputmode="numeric" dir="ltr" required placeholder="9..."
-          class="w-full px-3 py-2.5 text-xs font-mono rounded-xl border outline-none bg-slate-50" style="border-color: var(--border);" />
-      </div>
-      <button id="reader-unlock-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-        فك التشفير وعرض الملف
-      </button>
-    </form>
+    </section>
 
-    <div id="reader-error" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
+    <!-- تسجيل الدخول (واجهة وديع أدمن) -->
+    <section id="loginCard" class="card">
+      <h2 style="margin:0 0 14px;">وديع أدمن — مولد QR المشفر</h2>
+      <form id="loginForm" class="row">
+        <input id="emailInput" type="email" placeholder="البريد الإلكتروني" required />
+        <input id="passwordInput" type="password" placeholder="كلمة السر" minlength="6" required />
+        <button type="submit" class="btn-primary">تسجيل الدخول</button>
+        <button type="button" id="signupBtn" class="btn-ok">إنشاء حساب</button>
+      </form>
+      <div id="loginMsg" class="msg"></div>
+    </section>
 
-    <div id="reader-card-view" class="hidden rounded-2xl border p-4 space-y-3 bg-slate-50" style="border-color: var(--border);">
-      <div class="text-center space-y-1">
-        <div id="reader-role" class="text-[11px] font-extrabold text-[#0b8a74]"></div>
-        <div id="reader-student-name" class="text-xl font-extrabold text-[#0c3559]">—</div>
-        <div id="reader-student-meta" class="text-xs font-bold text-slate-500">—</div>
-      </div>
+    <!-- لوحة المولد -->
+    <section id="dashboard" class="hidden">
+      <div class="card">
+        <div class="top-bar">
+          <div class="top-left">
+            <div class="stat-compact">
+              <span style="color:var(--muted);font-weight:700;">عدد التلاميذ</span>
+              <span id="statTotal" class="num">0</span>
+            </div>
+            <div class="name-search-wrap">
+              <input id="studentNameInput" type="text" placeholder="بحث بالاسم واللقب (يظهر QR المشفر تلقائياً)..." />
+            </div>
+          </div>
 
-      <div id="reader-suspended-box" class="hidden rounded-xl border border-rose-300 bg-rose-50 p-3 text-center text-xs font-extrabold text-rose-800">
-        هذا الحساب متوقف بسبب الاشتراك السنوي.
-      </div>
-
-      <div id="reader-contacts-grid" class="grid grid-cols-2 gap-2.5">
-        <a id="r-tel" class="contact-btn off" href="#"><span>📞</span><span>الهاتف</span></a>
-        <a id="r-wa" class="contact-btn off" href="#" target="_blank" rel="noopener noreferrer"><span>💬</span><span>الواتساب</span></a>
-        <a id="r-mail" class="contact-btn off" href="#"><span>✉️</span><span>الإيميل</span></a>
-        <a id="r-map" class="contact-btn off" href="#" target="_blank" rel="noopener noreferrer"><span>📍</span><span>خرائط جوجل</span></a>
-      </div>
-    </div>
-  </section>
-
-  <!-- بوابة كلمة السر الداخلية للأدمن -->
-  <section id="auth-gate" class="w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
-    <div class="space-y-1">
-      <h1 class="text-lg font-extrabold" style="color: var(--navy);">دخول التطبيق — وديعة QR</h1>
-      <p class="text-xs font-bold text-slate-500">أدخل كلمة السر لفتح واجهة تسجيل الدخول للأدمن</p>
-    </div>
-
-    <form id="app-pass-form" class="space-y-3" autocomplete="off">
-      <div>
-        <label for="app-access-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة السر</label>
-        <input id="app-access-password" type="password" dir="ltr" required autocomplete="off" data-lpignore="true" placeholder="••••••••••••"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <button id="app-pass-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        دخول
-      </button>
-    </form>
-
-    <div id="auth-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
-  </section>
-
-  <!-- بوابة حساب الأدمن (إلزامية قبل فتح المولد) -->
-  <section id="account-gate" class="hidden w-full max-w-md self-center bg-white border rounded-2xl p-6 space-y-4 shadow-sm" style="border-color: var(--border);">
-    <div class="flex items-center justify-between gap-2 border-b pb-3" style="border-color: var(--border);">
-      <div>
-        <h2 class="text-lg font-extrabold" style="color: var(--navy);">دخول الأدمن</h2>
-        <p class="text-xs font-bold text-slate-500">الدخول متاح فقط لحساب الأدمن المعتمد</p>
-      </div>
-      <button id="back-to-pass-btn" type="button" class="text-xs font-extrabold px-2.5 py-1.5 rounded-lg border bg-slate-50 text-slate-700 cursor-pointer" style="border-color: var(--border);">
-        قفل
-      </button>
-    </div>
-
-    <form id="admin-login-form" class="space-y-3" autocomplete="off">
-      <div>
-        <label for="login-email" class="block text-xs font-extrabold text-[#0c3559] mb-1">البريد الإلكتروني</label>
-        <input id="login-email" type="email" dir="ltr" required placeholder="admin@example.com"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="login-password" class="block text-xs font-extrabold text-[#0c3559] mb-1">كلمة المرور</label>
-        <input id="login-password" type="password" dir="ltr" required placeholder="••••••••"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <button id="login-submit-btn" type="submit" class="w-full py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--navy);">
-        دخول
-      </button>
-    </form>
-
-    <div id="account-status" class="text-xs font-bold text-rose-600 min-h-[18px]"></div>
-  </section>
-
-  <!-- التطبيق الرئيسي للمولد -->
-  <main id="app-main" class="hidden w-full max-w-2xl bg-white border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm" style="border-color: var(--border);">
-    <header class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style="border-color: var(--border);">
-      <div>
-        <h1 class="text-xl font-extrabold" style="color: var(--navy);">وديعة QR</h1>
-      </div>
-      <div class="flex items-center gap-2">
-        <span id="lock-badge" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900">✏️ مفتوح</span>
-        <button id="toggle-lock-btn" type="button" class="text-xs font-extrabold px-3 py-1.5 rounded-lg border bg-slate-50 text-[#0c3559] cursor-pointer" style="border-color: var(--border);">
-          تجميد
-        </button>
-
-        <div class="relative">
-          <button id="settings-gear-btn" type="button" aria-label="الإعدادات" aria-expanded="false"
-            class="w-9 h-9 rounded-lg border bg-slate-50 text-[#0c3559] flex items-center justify-center text-base cursor-pointer hover:bg-slate-100"
-            style="border-color: var(--border);">
-            ⚙️
-          </button>
-          <div id="settings-menu" class="hidden absolute left-0 mt-2 w-52 rounded-xl border bg-white shadow-lg p-2 z-50 space-y-1" style="border-color: var(--border);">
-            <button id="logout-btn" type="button" class="w-full text-right px-3 py-2 rounded-lg text-xs font-extrabold text-rose-700 hover:bg-rose-50 cursor-pointer">
-              تسجيل الخروج وقفل التطبيق
-            </button>
+          <div class="gear-box">
+            <div class="row">
+              <button type="button" id="refreshBtn" class="btn-primary">تحديث</button>
+              <button type="button" id="gearBtn" title="الإعدادات">⚙</button>
+            </div>
+            <div id="gearPanel" class="gear-panel hidden">
+              <div id="gearAuthBox" class="row">
+                <input id="gearPasswordInput" type="password" placeholder="كلمة السر لفتح الترس" />
+                <button type="button" id="unlockGearBtn" class="btn-primary">فتح</button>
+              </div>
+              <div id="gearContent" class="hidden">
+                <div id="adminIdentity" style="color:var(--muted);font-size:13px;margin-bottom:10px;word-break:break-all;"></div>
+                <div class="row">
+                  <button type="button" id="logoutBtn" class="btn-bad">خروج</button>
+                  <button type="button" id="lockGearBtn">إغلاق</button>
+                </div>
+              </div>
+              <div id="gearMsg" class="msg"></div>
+            </div>
           </div>
         </div>
       </div>
-    </header>
 
-    <div id="mode-tabs" class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border" style="border-color: var(--border);">
-      <button id="tab-individual" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white">
-        👤 فردي
-      </button>
-      <button id="tab-batch" type="button" class="py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white">
-        👥 جماعي
-      </button>
-    </div>
+      <div class="sections-row">
+        <details id="studentsBox" class="box" open>
+          <summary>التلاميذ والبحث</summary>
+          <div class="box-body">
+            <div class="row">
+              <input id="studentSchoolInput" type="text" placeholder="رقم المدرسة" />
+              <input id="studentPinInput" type="text" placeholder="رمز PIN" />
+              <input id="studentClassInput" type="text" placeholder="المستوى الدراسي" />
+              <input id="studentNumberInput" type="text" placeholder="رقم التلميذ" />
+              <button type="button" id="clearStudentFilterBtn">مسح</button>
+            </div>
+          </div>
+        </details>
 
-    <section id="individual-controls" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      <div>
-        <label for="school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم المدرسة</label>
-        <input id="school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020" enterkeyhint="go"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم PIN</label>
-        <input id="pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1" enterkeyhint="go"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">المستوى الدراسي</label>
-        <input id="class-input" type="text" dir="auto" placeholder="مثال: 5AP1" enterkeyhint="go"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-      <div>
-        <label for="student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم التلميذ</label>
-        <input id="student-input" type="text" inputmode="numeric" dir="ltr" placeholder="1, 2, 3..." enterkeyhint="go"
-          class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none" style="border-color: var(--border);" />
-      </div>
-    </section>
+        <details id="schoolsBox" class="box">
+          <summary>المدارس (دفعة QR)</summary>
+          <div class="box-body">
+            <div class="row">
+              <input id="schoolBulkInput" type="text" placeholder="رقم المدرسة للبحث والإدارة" />
+              <button type="button" id="batchDownloadBtn" class="btn-ok">حفظ كل QR (PNG)</button>
+              <button type="button" id="batchPrintBtn" class="btn-primary">طباعة PVC</button>
+            </div>
+            <div id="batchProgress" class="msg"></div>
+          </div>
+        </details>
 
-    <section id="batch-controls" class="hidden space-y-3 rounded-2xl border p-4 bg-slate-50" style="border-color: var(--border);">
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div>
-          <label for="batch-school-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم المدرسة</label>
-          <input id="batch-school-input" type="text" inputmode="numeric" dir="ltr" placeholder="مثال: 1020" enterkeyhint="go"
-            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
+        <details id="allCardsBox" class="box">
+          <summary>إدارة الحالة</summary>
+          <div class="box-body">
+            <div class="row">
+              <button type="button" id="suspendAllBtn" class="btn-bad">إيقاف الكل</button>
+              <button type="button" id="activateAllBtn" class="btn-ok">تفعيل الكل</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- لوحة QR المشفر لبطاقات PVC -->
+      <div id="qrPanel" class="card hidden">
+        <div class="qr-studio">
+          <div class="qr-frame">
+            <canvas id="qrCanvas" width="320" height="372"></canvas>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div style="font-size:18px;font-weight:800;color:var(--accent);" id="qrStudentTitle">—</div>
+            <div style="font-size:13px;color:var(--muted);" id="qrStudentMeta">—</div>
+            <div class="cipher-box" id="qrCipherText">—</div>
+            <div class="row">
+              <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PNG (بالاسم واللقب)</button>
+              <button type="button" id="printSingleQrBtn" class="btn-primary">طباعة PVC</button>
+              <button type="button" id="copyCipherBtn">نسخ الشيفرة</button>
+              <button type="button" id="closeQrBtn" class="btn-bad">إغلاق</button>
+            </div>
+          </div>
         </div>
-        <div>
-          <label for="batch-pin-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم PIN</label>
-          <input id="batch-pin-input" type="text" inputmode="numeric" dir="ltr" placeholder="الكل" enterkeyhint="go"
-            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
-        </div>
-        <div>
-          <label for="batch-class-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">المستوى الدراسي</label>
-          <input id="batch-class-input" type="text" dir="auto" placeholder="مثال: 5AP1" enterkeyhint="go"
-            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
-        </div>
-        <div>
-          <label for="batch-student-input" class="block text-xs font-extrabold text-[#0c3559] mb-1">رقم التلميذ</label>
-          <input id="batch-student-input" type="text" inputmode="numeric" dir="ltr" placeholder="الكل" enterkeyhint="go"
-            class="w-full px-3 py-2.5 text-sm font-bold rounded-xl border bg-white outline-none" style="border-color: var(--border);" />
-        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <button id="batch-download-btn" type="button" class="px-4 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-          ⬇️ حفظ كل QR (PNG)
-        </button>
-        <button id="batch-print-btn" type="button" class="px-4 py-2.5 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-          🖨️ طباعة PVC
-        </button>
-        <span id="batch-progress" class="text-xs font-bold text-slate-600"></span>
-      </div>
-    </section>
-
-    <section id="results-section" class="space-y-2">
-      <div id="results-list" class="space-y-2"></div>
-    </section>
-
-    <section id="qr-panel" class="hidden rounded-2xl border p-4 space-y-3 bg-slate-50" style="border-color: var(--border);">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <div id="selected-role" class="text-[11px] font-extrabold text-[#0b8a74]"></div>
-          <div id="selected-name" class="text-base font-extrabold text-[#0c3559]"></div>
-        </div>
-        <button id="close-qr-btn" type="button" class="text-xs font-bold px-2.5 py-1 rounded-lg border bg-white cursor-pointer">إغلاق</button>
-      </div>
-
-      <div class="flex flex-col sm:flex-row items-center gap-4">
-        <div id="qr-container" class="p-2 bg-white rounded-xl border flex flex-col items-center shadow-sm readonly-qr" style="border-color: var(--border);">
-          <canvas id="qr-canvas" width="320" height="372" class="w-[240px] h-[279px] block"></canvas>
+      <div class="card table-card">
+        <div id="dashMsg" class="msg"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>الاسم واللقب</th>
+                <th>المدرسة</th>
+                <th>PIN</th>
+                <th>المستوى</th>
+                <th>رقم التلميذ</th>
+                <th>الحالة</th>
+                <th>إجراء</th>
+              </tr>
+            </thead>
+            <tbody id="cardsTableBody"></tbody>
+          </table>
         </div>
 
-        <div class="flex-1 w-full">
-          <div class="grid grid-cols-2 gap-2">
-            <button id="download-qr-btn" type="button" class="py-2.5 px-3 rounded-xl text-white text-xs font-extrabold cursor-pointer" style="background: var(--teal);">
-              حفظ PNG
-            </button>
-            <button id="print-single-qr-btn" type="button" class="py-2.5 px-3 rounded-xl border bg-white text-[#0c3559] text-xs font-extrabold cursor-pointer" style="border-color: var(--border);">
-              طباعة PVC
-            </button>
+        <div class="pager">
+          <div id="pageInfo" style="color:var(--muted);font-size:13px;"></div>
+          <div class="row">
+            <button type="button" id="prevPageBtn">السابق</button>
+            <button type="button" id="nextPageBtn">التالي</button>
           </div>
         </div>
       </div>
@@ -358,134 +312,166 @@
 
     <section id="print-sheet" class="hidden"></section>
     <div id="qr-source"></div>
-  </main>
+  </div>
 
   <script type="module">
-    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
     import {
-      getAuth,
-      onAuthStateChanged,
-      signInWithEmailAndPassword,
-      signInAnonymously,
-      signOut
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+      sendEmailVerification, EmailAuthProvider, reauthenticateWithCredential,
+      signInAnonymously, signOut, onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import {
-      getFirestore,
-      collection,
-      doc,
-      getDoc,
-      query,
-      where,
-      getDocs,
-      limit
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+      getFirestore, collection, getDocs, doc, updateDoc, addDoc,
+      writeBatch, serverTimestamp, query, where, limit
+    } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
     const firebaseConfig = {
-      apiKey: "AIzaSyAlVAJaYSSJq-ezXVV2Cel6s2KAAjmecf4",
-      authDomain: "wadiaa-cloud.firebaseapp.com",
-      projectId: "wadiaa-cloud",
-      storageBucket: "wadiaa-cloud.firebasestorage.app",
-      messagingSenderId: "824172552990",
-      appId: "1:824172552990:web:4f410db4c5135b8aa89f0f",
-      measurementId: "G-S61JVLKNH1"
+      apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
+      authDomain: "wadiaa-files-bbc17.firebaseapp.com",
+      projectId: "wadiaa-files-bbc17",
+      storageBucket: "wadiaa-files-bbc17.firebasestorage.app",
+      messagingSenderId: "15359736142",
+      appId: "1:15359736142:web:f154bc0cf90391819d861f",
+      measurementId: "G-JP83NJ1CK3"
     };
 
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
-    const APP_GATE_PASSWORD = "Wadiaa..002231";
-    const APP_GATE_SESSION_KEY = "wadiaa_qr_pass_ok";
 
-    const app = getApps().find((a) => a.name === "wadiaa-hierarchy") || initializeApp(firebaseConfig, "wadiaa-hierarchy");
+    const APP_NAME = "wadiaa-admin-qr-generator";
+    const app = getApps().some((a) => a.name === APP_NAME)
+      ? getApp(APP_NAME)
+      : initializeApp(firebaseConfig, APP_NAME);
     const auth = getAuth(app);
     const db = getFirestore(app);
+
+    const params = new URLSearchParams(window.location.search);
+    const isTeacherReaderMode = params.get("qr") === "1" || Boolean(params.get("cipher"));
 
     const $ = (id) => document.getElementById(id);
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
     const cleanText = (v) => String(v || "").trim().replace(/\s+/g, " ");
     const normalizeClassNum = (v) => cleanText(v).toUpperCase();
     const normalizePin = (v) => {
-      const d = cleanDigits(v);
-      if (!d) return "";
-      const n = parseInt(d, 10);
+      const n = parseInt(cleanDigits(v), 10);
       return Number.isFinite(n) && n >= 1 ? String(n) : "";
     };
     const normalizeStudentNo = (v) => {
       const n = parseInt(cleanDigits(v), 10);
       return Number.isFinite(n) && n >= 1 ? String(n) : "";
     };
-    const normalizeGender = (val) => {
-      const v = String(val || "").trim().toLowerCase();
-      return ["female", "f", "girl", "أنثى", "انثى", "تلميذة", "بنت"].includes(v) ? "female" : "male";
-    };
     const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
-    const isCardSuspended = (data) =>
-      Boolean(data?.subscriptionSuspended)
-      || data?.accountStatus === "suspended_annual_subscription"
-      || Boolean(data?.emailActivationLocked);
+    const safeFileName = (name) => String(name || "student").trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_") || "student";
 
-    const safeFileName = (name) =>
-      String(name || "student")
-        .trim()
-        .replace(/[\\/:*?"<>|]+/g, "")
-        .replace(/\s+/g, "_") || "student";
+    const loginCard = $("loginCard");
+    const dashboard = $("dashboard");
+    const teacherReaderGate = $("teacherReaderGate");
+    const loginForm = $("loginForm");
+    const signupBtn = $("signupBtn");
+    const loginMsg = $("loginMsg");
+    const dashMsg = $("dashMsg");
+    const adminIdentity = $("adminIdentity");
+    const tbody = $("cardsTableBody");
+    const pageInfo = $("pageInfo");
+    const prevPageBtn = $("prevPageBtn");
+    const nextPageBtn = $("nextPageBtn");
 
-    const params = new URLSearchParams(window.location.search);
-    const isTeacherReaderMode = params.get("qr") === "1" || Boolean(params.get("cipher"));
+    const studentNameInput = $("studentNameInput");
+    const studentSchoolInput = $("studentSchoolInput");
+    const studentPinInput = $("studentPinInput");
+    const studentClassInput = $("studentClassInput");
+    const studentNumberInput = $("studentNumberInput");
+    const schoolBulkInput = $("schoolBulkInput");
 
-    let mode = "individual";
-    let isLocked = false;
-    let selectedItem = null;
-    let lastResults = [];
-    let debounceTimer = null;
-    let isAuthorizedAdmin = false;
-    let authCheckSeq = 0;
+    const studentsBox = $("studentsBox");
+    const schoolsBox = $("schoolsBox");
+    const allCardsBox = $("allCardsBox");
+
+    const gearBtn = $("gearBtn");
+    const gearPanel = $("gearPanel");
+    const gearAuthBox = $("gearAuthBox");
+    const gearContent = $("gearContent");
+    const gearPasswordInput = $("gearPasswordInput");
+    const unlockGearBtn = $("unlockGearBtn");
+    const lockGearBtn = $("lockGearBtn");
+    const gearMsg = $("gearMsg");
+
+    const pageSize = 50;
+    let allCards = [];
+    let activeCardsCollection = "profiles";
+    let currentPage = 1;
+    let blockNextAuthRedirect = false;
+    let gearUnlocked = false;
+    let selectedCard = null;
+    let selectedCipher = "";
     let batchDirHandle = null;
-    let passUnlocked = (() => {
-      try { return sessionStorage.getItem(APP_GATE_SESSION_KEY) === "1"; } catch { return false; }
-    })();
-
-    const qrContainer = $("qr-container");
-    ["contextmenu", "dragstart", "selectstart"].forEach((evt) => {
-      qrContainer.addEventListener(evt, (e) => e.preventDefault());
-    });
 
     function showToast(msg) {
       const t = $("toast");
-      if (!t) return;
       t.textContent = msg;
       t.classList.add("show");
       clearTimeout(showToast._timer);
       showToast._timer = setTimeout(() => t.classList.remove("show"), 2200);
     }
 
-    function closeSettingsMenu() {
-      $("settings-menu").classList.add("hidden");
-      $("settings-gear-btn").setAttribute("aria-expanded", "false");
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
     }
 
-    function syncScreens() {
-      if (isTeacherReaderMode) {
-        $("teacher-reader-gate").classList.remove("hidden");
-        $("auth-gate").classList.add("hidden");
-        $("account-gate").classList.add("hidden");
-        $("app-main").classList.add("hidden");
-        return;
-      }
+    function normalizeText(value) {
+      return String(value ?? "").toLowerCase()
+        .replace(/[\u064B-\u065F\u0670]/g, "").replace(/[أإآ]/g, "ا")
+        .replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+    }
 
+    function getStudentFullName(c) {
+      const combined = `${c.firstName || ""} ${c.lastName || ""}`.trim();
+      return combined || c.fullName || c.name || "بدون اسم";
+    }
+
+    function isSuspended(data) {
+      return data.subscriptionSuspended === true
+        || data.accountStatus === "suspended_annual_subscription"
+        || data.emailActivationLocked === true
+        || data.enabled === false || data.isActive === false
+        || data.status === "disabled" || data.status === "suspended";
+    }
+
+    function resetGearLock() {
+      gearUnlocked = false;
+      gearPanel.classList.add("hidden");
+      gearAuthBox.classList.remove("hidden");
+      gearContent.classList.add("hidden");
+      gearPasswordInput.value = "";
+      gearMsg.textContent = "";
+    }
+
+    async function verifyCurrentAdminPassword(password) {
       const user = auth.currentUser;
-      const canEnter = Boolean(user) && !user.isAnonymous && isAuthorizedAdmin;
-      $("teacher-reader-gate").classList.add("hidden");
-      $("auth-gate").classList.toggle("hidden", passUnlocked);
-      $("account-gate").classList.toggle("hidden", !passUnlocked || canEnter);
-      $("app-main").classList.toggle("hidden", !passUnlocked || !canEnter);
+      if (!user || !user.email || !password) return false;
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      return true;
     }
 
+    async function writeAuditLog({ action, scope, targetCount, targetLabel = "" }) {
+      const currentUser = auth.currentUser;
+      try {
+        await addDoc(collection(db, "audit_logs"), {
+          action, scope, targetCount, targetLabel,
+          adminUid: currentUser?.uid || "", adminEmail: currentUser?.email || "",
+          createdAt: serverTimestamp()
+        });
+      } catch (_) {}
+    }
+
+    // ===== التشفير الرقمي AES-GCM + PBKDF2 =====
     function bytesToDigits(bytes) {
       let out = NUMERIC_HEADER;
-      for (let i = 0; i < bytes.length; i++) {
-        out += String(bytes[i]).padStart(3, "0");
-      }
+      for (let i = 0; i < bytes.length; i++) out += String(bytes[i]).padStart(3, "0");
       return out;
     }
 
@@ -495,9 +481,7 @@
       const body = s.slice(NUMERIC_HEADER.length);
       if (body.length % 3 !== 0) throw new Error("طول الشيفرة غير مكتمل.");
       const out = new Uint8Array(body.length / 3);
-      for (let i = 0, k = 0; i < body.length; i += 3, k++) {
-        out[k] = parseInt(body.slice(i, i + 3), 10);
-      }
+      for (let i = 0, k = 0; i < body.length; i += 3, k++) out[k] = parseInt(body.slice(i, i + 3), 10);
       return out;
     }
 
@@ -507,51 +491,37 @@
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: enc.encode(AES_SALT), iterations: 120000, hash: "SHA-256" },
-        baseKey,
-        { name: "AES-GCM", length: 256 },
-        false,
-        ["encrypt", "decrypt"]
+        baseKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
       );
     }
 
-    async function buildNumericEncryptedPayload(item) {
-      const user = auth.currentUser;
-      if (!user || !isAuthorizedAdmin) throw new Error("الدخول مقتصر على الأدمن.");
-      const school = cleanDigits(item.schoolNum);
-      const pin = normalizePin(item.pin);
-      const classNum = normalizeClassNum(item.classNum);
-      const stNum = normalizeStudentNo(item.studentNum);
+    async function buildNumericEncryptedPayload(card) {
+      const school = cleanDigits(card.schoolNum || card.schoolName || "");
+      const pin = normalizePin(card.teacherPin || card.pin || "");
+      const classNum = normalizeClassNum(card.classNum || "");
+      const stNum = normalizeStudentNo(card.studentNumber ?? card.studentNum ?? "");
       const keyScope = `${school}:${pin}:${classNum}:${stNum}`;
 
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(school, keyScope);
       const record = {
-        s: school,
-        p: pin,
-        c: classNum,
-        n: stNum,
-        t: item.title,
-        e: normalizeEmail(item.parentEmail),
-        r: item.roleKey,
-        i: item.docId || ""
+        s: school, p: pin, c: classNum, n: stNum,
+        t: getStudentFullName(card),
+        e: normalizeEmail(card.guardianEmail || card.email || ""),
+        r: "student",
+        i: card.id || card.cardId || ""
       };
       const plainBytes = new TextEncoder().encode(JSON.stringify(record));
-      const cipherBuf = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv, additionalData: iv },
-        key,
-        plainBytes
-      );
+      const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: iv }, key, plainBytes);
       const cipherBytes = new Uint8Array(cipherBuf);
-
       const packed = new Uint8Array(1 + iv.length + cipherBytes.length);
       packed[0] = iv.length;
       packed.set(iv, 1);
       packed.set(cipherBytes, 1 + iv.length);
-
       return bytesToDigits(packed);
     }
 
-    async function decryptNumericPayload(cipherDigits, schoolNum, pin, studentNum) {
+    async function decryptNumericPayload(cipherDigits, schoolNum, pin, studentNum, classNum) {
       const packed = digitsToBytes(cipherDigits);
       const ivLen = packed[0];
       if (ivLen !== 12 || packed.length <= 13) throw new Error("شيفرة تالفة.");
@@ -561,355 +531,23 @@
       const school = cleanDigits(schoolNum);
       const normPin = normalizePin(pin);
       const normNum = normalizeStudentNo(studentNum);
+      const normClass = normalizeClassNum(classNum);
 
-      for (const candidateClass of ["", normalizeClassNum(params.get("class") || "")]) {
-        try {
-          const key = await deriveAesKey(school, `${school}:${normPin}:${candidateClass}:${normNum}`);
-          const plainBuf = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv, additionalData: iv },
-            key,
-            cipherBytes
-          );
-          const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
-          if (
-            cleanDigits(parsed.s) === school
-            && normalizePin(parsed.p) === normPin
-            && normalizeStudentNo(parsed.n) === normNum
-          ) {
-            return parsed;
-          }
-        } catch (_) {}
-      }
-
-      const key = await deriveAesKey(school, `${school}:${normPin}:${normNum}`);
-      const plainBuf = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv, additionalData: iv },
-        key,
-        cipherBytes
-      );
+      const key = await deriveAesKey(school, `${school}:${normPin}:${normClass}:${normNum}`);
+      const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: iv }, key, cipherBytes);
       const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
       if (
         cleanDigits(parsed.s) !== school
         || normalizePin(parsed.p) !== normPin
         || normalizeStudentNo(parsed.n) !== normNum
+        || normalizeClassNum(parsed.c) !== normClass
       ) {
-        throw new Error("عدم تطابق البيانات.");
+        throw new Error("عدم تطابق رقم المدرسة أو PIN أو رقم التلميذ أو المستوى الدراسي.");
       }
       return parsed;
     }
 
-    function setReaderContact(id, href, enabled) {
-      const el = $(id);
-      el.href = enabled && href ? href : "#";
-      el.classList.toggle("off", !(enabled && href));
-    }
-
-    async function initTeacherReader() {
-      syncScreens();
-      $("reader-school-input").value = cleanDigits(params.get("school") || "");
-      $("reader-pin-input").value = cleanDigits(params.get("pin") || "");
-      $("reader-student-input").value = cleanDigits(params.get("student") || "");
-      $("reader-cipher-input").value = cleanDigits(params.get("cipher") || "");
-
-      if (!auth.currentUser) {
-        await signInAnonymously(auth).catch(() => null);
-      }
-    }
-
-    $("teacher-verify-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      $("reader-error").textContent = "";
-      $("reader-card-view").classList.add("hidden");
-
-      const school = cleanDigits($("reader-school-input").value);
-      const pin = normalizePin($("reader-pin-input").value);
-      const stNum = normalizeStudentNo($("reader-student-input").value);
-      const cipher = cleanDigits($("reader-cipher-input").value);
-
-      if (!school || !pin || !stNum || !cipher) {
-        $("reader-error").textContent = "أدخل رقم المدرسة وPIN ورقم التلميذ والشيفرة.";
-        return;
-      }
-
-      try {
-        const payload = await decryptNumericPayload(cipher, school, pin, stNum);
-
-        if (!auth.currentUser) {
-          await signInAnonymously(auth).catch(() => null);
-        }
-
-        let matchedData = null;
-        const snap = await getDocs(query(
-          collection(db, "public_cards"),
-          where("schoolNum", "==", school),
-          limit(100)
-        )).catch(() => null);
-
-        snap?.forEach((d) => {
-          if (matchedData) return;
-          const data = d.data() || {};
-          const docPin = normalizePin(data.teacherPin || data.pin || "");
-          const docNum = normalizeStudentNo(data.studentNum ?? data.studentNumber ?? "");
-          if (docPin === pin && docNum === stNum && (!payload.i || d.id === payload.i || data.cardId === payload.i)) {
-            matchedData = data;
-          }
-        });
-
-        const suspended = matchedData ? isCardSuspended(matchedData) : false;
-        const fullName = cleanText(
-          matchedData?.fullName
-          || [matchedData?.firstName, matchedData?.lastName].filter(Boolean).join(" ")
-          || payload.t
-          || `تلميذ رقم ${stNum}`
-        );
-
-        $("reader-role").textContent = payload.r === "student" ? "وضع القراءة — ملف التلميذ" : "وضع القراءة";
-        $("reader-student-name").textContent = fullName;
-        $("reader-student-meta").textContent = payload.c ? `المستوى الدراسي: ${payload.c}` : "ملف التلميذ";
-        $("reader-card-view").classList.remove("hidden");
-
-        if (suspended) {
-          $("reader-suspended-box").classList.remove("hidden");
-          $("reader-contacts-grid").classList.add("hidden");
-          return;
-        }
-
-        $("reader-suspended-box").classList.add("hidden");
-        $("reader-contacts-grid").classList.remove("hidden");
-
-        const contacts = matchedData?.contacts || {};
-        const phone = cleanDigits(contacts.phone || matchedData?.phone || "");
-        const whatsapp = cleanDigits(contacts.whatsapp || matchedData?.whatsapp || "");
-        const email = normalizeEmail(contacts.email || matchedData?.parentEmail || matchedData?.email || payload.e || "");
-        const maps = cleanText(contacts.homeMaps || matchedData?.homeMaps || "");
-        const mapHref = maps
-          ? (/^https?:\/\//i.test(maps) ? maps : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(maps)}`)
-          : "";
-
-        setReaderContact("r-tel", `tel:${phone}`, Boolean(phone));
-        setReaderContact("r-wa", `https://wa.me/${whatsapp}`, Boolean(whatsapp));
-        setReaderContact("r-mail", `mailto:${email}`, Boolean(email));
-        setReaderContact("r-map", mapHref, Boolean(mapHref));
-      } catch (_) {
-        $("reader-error").textContent = "تعذر فك التشفير: تأكد من تطابق رقم المدرسة وPIN ورقم التلميذ.";
-      }
-    });
-
-    async function verifyAdminAccount(user) {
-      if (!user || user.isAnonymous) return false;
-      const emailLower = normalizeEmail(user.email);
-      try {
-        const tokenRes = await user.getIdTokenResult();
-        if (tokenRes?.claims?.admin === true) return true;
-      } catch (_) {}
-
-      if (!user.emailVerified) return false;
-
-      const refs = [doc(db, "admins", user.uid)];
-      if (emailLower) refs.push(doc(db, "admins", emailLower));
-
-      for (const ref of refs) {
-        try {
-          const snap = await getDoc(ref);
-          if (snap.exists()) {
-            const data = snap.data() || {};
-            const docEmail = normalizeEmail(data.email);
-            if (!docEmail || docEmail === emailLower) return true;
-          }
-        } catch (_) {}
-      }
-      return false;
-    }
-
-    async function pickBatchDirectoryIfSupported() {
-      if (typeof window.showDirectoryPicker !== "function") return null;
-      try {
-        return await window.showDirectoryPicker({ mode: "readwrite" });
-      } catch (_) {
-        return null;
-      }
-    }
-
-    async function saveBlobToDevice(blob, fileName, dirHandle = null) {
-      if (!blob) return false;
-
-      if (dirHandle) {
-        try {
-          const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
-          const writable = await fileHandle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          return true;
-        } catch (_) {}
-      }
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-      return true;
-    }
-
-    $("app-pass-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const entered = String($("app-access-password").value || "");
-      $("auth-status").textContent = "";
-      if (entered !== APP_GATE_PASSWORD) {
-        $("auth-status").textContent = "كلمة السر غير صحيحة.";
-        $("app-access-password").value = "";
-        $("app-access-password").focus();
-        return;
-      }
-      passUnlocked = true;
-      try { sessionStorage.setItem(APP_GATE_SESSION_KEY, "1"); } catch (_) {}
-      $("app-access-password").value = "";
-      syncScreens();
-    });
-
-    $("back-to-pass-btn").addEventListener("click", () => {
-      passUnlocked = false;
-      try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
-      syncScreens();
-    });
-
-    $("admin-login-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = $("login-submit-btn");
-      const email = normalizeEmail($("login-email").value);
-      const password = String($("login-password").value || "");
-      $("account-status").textContent = "";
-      btn.disabled = true;
-      try {
-        const cred = await signInWithEmailAndPassword(auth, email, password);
-        const ok = await verifyAdminAccount(cred.user);
-        if (!ok) {
-          isAuthorizedAdmin = false;
-          await signOut(auth).catch(() => null);
-          $("account-status").textContent = "هذا الحساب غير مخوّل كأدمن.";
-          syncScreens();
-          return;
-        }
-        isAuthorizedAdmin = true;
-        syncScreens();
-        showToast("تم الدخول");
-        if (cleanDigits($("school-input").value || $("batch-school-input").value)) {
-          runStudentSearch();
-        }
-      } catch (err) {
-        $("account-status").textContent = err?.message || "تعذر تسجيل الدخول.";
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    if (isTeacherReaderMode) {
-      initTeacherReader();
-    } else {
-      onAuthStateChanged(auth, async (user) => {
-        const seq = ++authCheckSeq;
-        if (!user || user.isAnonymous) {
-          isAuthorizedAdmin = false;
-          syncScreens();
-          return;
-        }
-        const ok = await verifyAdminAccount(user);
-        if (seq !== authCheckSeq) return;
-
-        if (!ok) {
-          isAuthorizedAdmin = false;
-          await signOut(auth).catch(() => null);
-          $("account-status").textContent = "الدخول مقتصر على حساب الأدمن فقط.";
-          syncScreens();
-          return;
-        }
-
-        isAuthorizedAdmin = true;
-        syncScreens();
-        if (cleanDigits($("school-input").value || $("batch-school-input").value)) {
-          runStudentSearch();
-        }
-      });
-      syncScreens();
-    }
-
-    $("settings-gear-btn").addEventListener("click", (e) => {
-      e.stopPropagation();
-      const menu = $("settings-menu");
-      const isOpen = !menu.classList.contains("hidden");
-      menu.classList.toggle("hidden", isOpen);
-      $("settings-gear-btn").setAttribute("aria-expanded", String(!isOpen));
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!e.target.closest("#settings-menu") && !e.target.closest("#settings-gear-btn")) {
-        closeSettingsMenu();
-      }
-    });
-
-    $("logout-btn").addEventListener("click", async () => {
-      closeSettingsMenu();
-      isAuthorizedAdmin = false;
-      passUnlocked = false;
-      batchDirHandle = null;
-      try { sessionStorage.removeItem(APP_GATE_SESSION_KEY); } catch (_) {}
-      await signOut(auth).catch(() => null);
-      syncScreens();
-      showToast("تم تسجيل الخروج");
-    });
-
-    function syncSharedFilters(sourceMode) {
-      if (sourceMode === "individual") {
-        $("batch-school-input").value = $("school-input").value;
-        $("batch-pin-input").value = $("pin-input").value;
-        $("batch-class-input").value = $("class-input").value;
-      } else {
-        $("school-input").value = $("batch-school-input").value;
-        $("pin-input").value = $("batch-pin-input").value;
-        $("class-input").value = $("batch-class-input").value;
-      }
-    }
-
-    function setMode(nextMode) {
-      syncSharedFilters(mode);
-      mode = nextMode;
-      const isInd = mode === "individual";
-      $("tab-individual").className = isInd
-        ? "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white"
-        : "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white";
-      $("tab-batch").className = !isInd
-        ? "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer bg-[#0c3559] text-white"
-        : "py-2.5 rounded-lg text-xs font-extrabold transition cursor-pointer text-[#0c3559] hover:bg-white";
-
-      $("individual-controls").classList.toggle("hidden", !isInd);
-      $("batch-controls").classList.toggle("hidden", isInd);
-      runStudentSearch();
-    }
-
-    $("tab-individual").addEventListener("click", () => setMode("individual"));
-    $("tab-batch").addEventListener("click", () => setMode("batch"));
-
-    function setLocked(locked) {
-      isLocked = locked;
-      [
-        $("school-input"), $("pin-input"), $("class-input"), $("student-input"),
-        $("batch-school-input"), $("batch-pin-input"), $("batch-class-input"), $("batch-student-input")
-      ].forEach((inp) => {
-        inp.readOnly = locked;
-        inp.classList.toggle("locked-input", locked);
-      });
-      $("lock-badge").textContent = locked ? "🔒 مجمد" : "✏️ مفتوح";
-      $("lock-badge").className = locked
-        ? "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900"
-        : "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900";
-      $("toggle-lock-btn").textContent = locked ? "فك" : "تجميد";
-    }
-
-    $("toggle-lock-btn").addEventListener("click", () => setLocked(!isLocked));
-
+    // ===== رسم QR متوازن في المنتصف + الاسم واللقب تحته (PVC) =====
     function fitFontSize(ctx, text, maxWidth, startSize, minSize) {
       let size = startSize;
       while (size > minSize) {
@@ -920,13 +558,8 @@
       return size;
     }
 
-    async function renderQrCanvas(numericCipher, item, targetCanvas) {
-      if (document.fonts && document.fonts.ready) {
-        try { await document.fonts.ready; } catch (_) {}
-      }
-
-      const fullName = cleanText(item?.title || "تلميذ");
-
+    async function renderQrCanvas(numericCipher, fullName, targetCanvas) {
+      if (document.fonts?.ready) { try { await document.fonts.ready; } catch (_) {} }
       return new Promise((resolve) => {
         $("qr-source").innerHTML = "";
         new QRCode($("qr-source"), {
@@ -938,243 +571,247 @@
           correctLevel: QRCode.CorrectLevel.H
         });
 
-        const canvas = targetCanvas || $("qr-canvas");
+        const canvas = targetCanvas || $("qrCanvas");
         const logicalW = 320;
         const logicalH = 372;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
         canvas.width = logicalW * dpr;
         canvas.height = logicalH * dpr;
-
         const ctx = canvas.getContext("2d");
 
         const tryDraw = (attempt = 0) => {
           const srcCanvas = $("qr-source").querySelector("canvas");
           const srcImg = $("qr-source").querySelector("img");
-          const readyCanvas = srcCanvas && srcCanvas.width > 0;
-          const readyImg = srcImg && srcImg.complete && srcImg.naturalWidth > 0;
-
-          if (readyCanvas || readyImg) {
+          const ready = (srcCanvas && srcCanvas.width > 0) || (srcImg && srcImg.complete && srcImg.naturalWidth > 0);
+          if (ready) {
             ctx.save();
             ctx.scale(dpr, dpr);
-
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
-            const marginX = 24;
-            const qrSize = logicalW - marginX * 2;
-            const qrX = marginX;
-            const qrY = 24;
+            const qrSize = 272;
+            const qrX = (logicalW - qrSize) / 2;
+            const qrY = 20;
             ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(readyCanvas ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
+            ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            const maxTextW = logicalW - 32;
-            const nameSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
+            const maxTextW = logicalW - 28;
+            const fontSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.fillStyle = "#000000";
-            ctx.font = `800 ${nameSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 36, maxTextW);
-
+            ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
+            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 40, maxTextW);
             ctx.restore();
             return resolve(canvas);
           }
-
-          if (attempt < 16) {
-            setTimeout(() => tryDraw(attempt + 1), 35);
-          } else {
-            resolve(canvas);
-          }
+          if (attempt < 16) setTimeout(() => tryDraw(attempt + 1), 35);
+          else resolve(canvas);
         };
         tryDraw();
       });
     }
 
-    async function renderQrForItem(item) {
-      selectedItem = item;
-      const numericCipher = await buildNumericEncryptedPayload(item);
-      $("selected-role").textContent = item.roleLabel;
-      $("selected-name").textContent = item.title;
-      await renderQrCanvas(numericCipher, item, $("qr-canvas"));
-      $("qr-panel").classList.remove("hidden");
+    async function showQrForCard(card) {
+      selectedCard = card;
+      const fullName = getStudentFullName(card);
+      const cipher = await buildNumericEncryptedPayload(card);
+      selectedCipher = cipher;
+
+      $("qrStudentTitle").textContent = fullName;
+      $("qrStudentMeta").textContent =
+        `المدرسة: ${card.schoolNum || "-"} | PIN: ${card.teacherPin || "-"} | المستوى: ${card.classNum || "-"} | رقم التلميذ: ${card.studentNumber || "-"}`;
+      $("qrCipherText").textContent = cipher;
+      await renderQrCanvas(cipher, fullName, $("qrCanvas"));
+      $("qrPanel").classList.remove("hidden");
     }
 
-    function renderResults(items, highlightStudent) {
-      const container = $("results-list");
-      container.innerHTML = "";
-
-      if (!items.length) {
-        return;
-      }
-
-      const sorted = [...items].sort((a, b) => parseInt(a.studentNum || "999999", 10) - parseInt(b.studentNum || "999999", 10));
-      lastResults = sorted;
-
-      sorted.forEach((item) => {
-        const isMatched = highlightStudent && item.studentNum === highlightStudent;
-
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className =
-          "w-full text-right p-3 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition " +
-          (isMatched ? "bg-emerald-50/80 border-emerald-300" : "bg-white hover:bg-slate-50");
-        btn.style.borderColor = isMatched ? "#6ee7b7" : "var(--border)";
-
-        const titleEl = document.createElement("div");
-        titleEl.className = "text-sm font-extrabold text-[#0c3559]";
-        titleEl.textContent = item.title;
-
-        const badge = document.createElement("span");
-        badge.className = "text-xs font-extrabold px-2.5 py-1 rounded-lg bg-[#0c3559] text-white shrink-0";
-        badge.textContent = "QR";
-
-        btn.append(titleEl, badge);
-        btn.addEventListener("click", () => {
-          setMode("individual");
-          renderQrForItem(item);
-        });
-        container.appendChild(btn);
-      });
-    }
-
-    function getActiveFilters() {
-      if (mode === "batch") {
-        return {
-          schoolNum: cleanDigits($("batch-school-input").value).trim(),
-          pin: normalizePin($("batch-pin-input").value),
-          classFilter: normalizeClassNum($("batch-class-input").value),
-          studentNum: normalizeStudentNo($("batch-student-input").value)
-        };
-      }
-      return {
-        schoolNum: cleanDigits($("school-input").value).trim(),
-        pin: normalizePin($("pin-input").value),
-        classFilter: normalizeClassNum($("class-input").value),
-        studentNum: normalizeStudentNo($("student-input").value)
-      };
-    }
-
-    async function runStudentSearch() {
-      const { schoolNum, pin, classFilter, studentNum } = getActiveFilters();
-
-      if (!auth.currentUser || !isAuthorizedAdmin) {
-        return;
-      }
-
-      if (!schoolNum) {
-        $("results-list").innerHTML = "";
-        lastResults = [];
-        return;
-      }
-
-      const items = [];
-      const seen = new Set();
-
+    // ===== جلب الملفات من مجلد وديعة فايل (profiles + احتياط) =====
+    async function loadCards() {
+      dashMsg.textContent = "";
       try {
-        for (const colName of ["parent_cards", "students"]) {
-          const sSnap = await getDocs(query(collection(db, colName), where("schoolNum", "==", schoolNum))).catch(() => null);
-          sSnap?.forEach((d) => {
-            const data = d.data() || {};
-            if (isCardSuspended(data)) return;
-
-            const docPin = normalizePin(data.teacherPin || data.pin || "");
-            const docClass = normalizeClassNum(data.classNum || data.student?.classNum || "");
-            const docStudent = normalizeStudentNo(data.studentNum ?? data.studentNumber ?? "");
-            if (!docStudent) return;
-            if (pin && docPin !== pin) return;
-            if (classFilter && docClass !== classFilter) return;
-            if (studentNum && docStudent !== studentNum) return;
-
-            const dedupKey = data.cardId || `${docPin}_${docClass}_${docStudent}`;
-            if (seen.has(dedupKey)) return;
-            seen.add(dedupKey);
-
-            const gender = normalizeGender(data.student?.gender ?? data.gender ?? "male");
-            const firstName = cleanText(data.firstName || data.student?.firstName || "");
-            const lastName = cleanText(data.lastName || data.student?.lastName || "");
-            const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
-              || cleanText(data.fullName || "")
-              || `تلميذ`;
-
-            const parentEmail = normalizeEmail(
-              data.parentEmail
-              || data.parent_email
-              || data.guardianEmail
-              || data.email
-              || data.parent?.email
-              || ""
-            );
-
-            items.push({
-              docId: d.id,
-              roleKey: "student",
-              roleLabel: gender === "female" ? "تلميذة" : "تلميذ",
-              title: fullName,
-              schoolNum,
-              classNum: docClass || classFilter,
-              pin: docPin,
-              studentNum: docStudent,
-              parentEmail
-            });
-          });
+        let snap = await getDocs(collection(db, "profiles"));
+        activeCardsCollection = "profiles";
+        if (snap.size === 0) {
+          for (const fallback of ["parent_cards", "students"]) {
+            const fbSnap = await getDocs(collection(db, fallback));
+            if (fbSnap.size > 0) {
+              snap = fbSnap;
+              activeCardsCollection = fallback;
+              break;
+            }
+          }
         }
-
-        renderResults(items, studentNum);
-
-        if (mode === "individual" && items.length === 1) {
-          await renderQrForItem(items[0]);
-        }
-      } catch (_) {}
+        allCards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        currentPage = 1;
+        renderStats();
+        renderTable();
+      } catch (err) {
+        allCards = [];
+        renderStats();
+        renderTable();
+        dashMsg.textContent = err.message;
+      }
     }
 
-    function bindFilterInputs(ids, digitsOnlyIds) {
-      ids.forEach((id) => {
-        const inp = $(id);
-        inp.addEventListener("input", () => {
-          if (digitsOnlyIds.includes(id)) inp.value = cleanDigits(inp.value);
-          clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(runStudentSearch, 250);
-        });
-        inp.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            clearTimeout(debounceTimer);
-            runStudentSearch();
-          }
-        });
+    function renderStats() {
+      $("statTotal").textContent = allCards.length;
+    }
+
+    function getFilteredCards() {
+      const nameQuery = normalizeText(studentNameInput.value);
+      const school = schoolsBox.open
+        ? normalizeText(schoolBulkInput.value || studentSchoolInput.value)
+        : normalizeText(studentSchoolInput.value);
+      const pin = normalizeText(studentPinInput.value);
+      const classQuery = normalizeText(studentClassInput.value);
+      const studentNum = studentNumberInput.value.trim();
+
+      return allCards.filter((c) => {
+        const nameMatch = !nameQuery || normalizeText(getStudentFullName(c)).includes(nameQuery);
+        const sMatch = !school || normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school);
+        const pMatch = !pin || normalizeText(c.teacherPin).includes(pin);
+        const cMatch = !classQuery || normalizeText(c.classNum).includes(classQuery);
+        const nMatch = !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum;
+        return nameMatch && sMatch && pMatch && cMatch && nMatch;
       });
     }
 
-    bindFilterInputs(
-      [
-        "school-input", "pin-input", "class-input", "student-input",
-        "batch-school-input", "batch-pin-input", "batch-class-input", "batch-student-input"
-      ],
-      [
-        "school-input", "pin-input", "student-input",
-        "batch-school-input", "batch-pin-input", "batch-student-input"
-      ]
-    );
+    function buildStatusPatch(suspend) {
+      return suspend
+        ? { subscriptionSuspended: true, accountStatus: "suspended_annual_subscription", enabled: false, isActive: false, status: "suspended", suspendedAt: serverTimestamp() }
+        : { subscriptionSuspended: false, accountStatus: "active", enabled: true, isActive: true, status: "active" };
+    }
 
-    $("close-qr-btn").addEventListener("click", () => $("qr-panel").classList.add("hidden"));
+    async function setCardStatus(card, suspend) {
+      await updateDoc(doc(db, activeCardsCollection, card.id), buildStatusPatch(suspend));
+      await writeAuditLog({ action: suspend ? "suspend" : "activate", scope: "single", targetCount: 1, targetLabel: getStudentFullName(card) });
+    }
 
-    $("download-qr-btn").addEventListener("click", async () => {
-      if (!selectedItem) return;
-      const fileName = `wadiaa-${safeFileName(selectedItem.title)}.png`;
-      const blob = await new Promise((res) => $("qr-canvas").toBlob(res, "image/png"));
+    async function applyBatchStatus(targets, suspend, label, scope, requirePassword = false) {
+      if (!targets.length) { dashMsg.textContent = "لا توجد بطاقات مطابقة."; return; }
+      if (!confirm(`تأكيد ${label} على ${targets.length} بطاقة؟`)) return;
+      if (requirePassword) {
+        const typedPassword = prompt("أدخل كلمة السر للتأكيد:");
+        if (!typedPassword) return;
+        try { await verifyCurrentAdminPassword(typedPassword); } catch (_) { dashMsg.textContent = "كلمة السر غير صحيحة."; return; }
+      }
+      const chunkSize = 400;
+      for (let i = 0; i < targets.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        for (const item of targets.slice(i, i + chunkSize)) {
+          batch.update(doc(db, activeCardsCollection, item.id), buildStatusPatch(suspend));
+        }
+        await batch.commit();
+      }
+      await writeAuditLog({ action: suspend ? "suspend" : "activate", scope, targetCount: targets.length, targetLabel: `${activeCardsCollection} (${targets.length})` });
+      await loadCards();
+    }
+
+    async function renderTable() {
+      const filtered = getFilteredCards();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const start = (currentPage - 1) * pageSize;
+      const rows = filtered.slice(start, start + pageSize);
+
+      tbody.innerHTML = "";
+      rows.forEach((c, idx) => {
+        const susp = isSuspended(c);
+        const tr = document.createElement("tr");
+        tr.style.cursor = "pointer";
+        tr.innerHTML = `
+          <td>${start + idx + 1}</td>
+          <td><strong>${escapeHtml(getStudentFullName(c))}</strong></td>
+          <td>${escapeHtml(c.schoolNum || c.schoolName || "-")}</td>
+          <td>${escapeHtml(c.teacherPin ?? "-")}</td>
+          <td>${escapeHtml(c.classNum ?? "-")}</td>
+          <td>${escapeHtml(c.studentNumber ?? c.studentNum ?? "-")}</td>
+          <td><span class="badge ${susp ? "badge-bad" : "badge-ok"}">${susp ? "معلّق" : "نشط"}</span></td>
+          <td>
+            <button type="button" class="btn-primary qr-row-btn">QR مشفر</button>
+            <button type="button" class="${susp ? "btn-ok" : "btn-warn"} status-row-btn">${susp ? "تفعيل" : "إيقاف"}</button>
+          </td>
+        `;
+        tr.addEventListener("click", () => showQrForCard(c));
+        tr.querySelector(".qr-row-btn").addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await showQrForCard(c);
+        });
+        tr.querySelector(".status-row-btn").addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try { await setCardStatus(c, !susp); await loadCards(); }
+          catch (err) { dashMsg.textContent = err.message; }
+          finally { btn.disabled = false; }
+        });
+        tbody.appendChild(tr);
+      });
+
+      const hasAnyFilter = [studentNameInput.value, studentSchoolInput.value, studentPinInput.value, studentClassInput.value, studentNumberInput.value, schoolBulkInput.value].some((v) => v.trim() !== "");
+      if (hasAnyFilter && filtered.length === 1) {
+        await showQrForCard(filtered[0]);
+      }
+
+      pageInfo.textContent = `${rows.length} / ${filtered.length} — صفحة ${currentPage} من ${totalPages}`;
+      prevPageBtn.disabled = currentPage <= 1;
+      nextPageBtn.disabled = currentPage >= totalPages;
+    }
+
+    function getSchoolBulkTargets() {
+      const school = normalizeText(schoolBulkInput.value || studentSchoolInput.value);
+      if (!school) return [];
+      return allCards.filter((c) => {
+        const num = normalizeText(c.schoolNum);
+        const name = normalizeText(c.schoolName);
+        return num === school || name === school || (num && num.includes(school));
+      });
+    }
+
+    async function saveBlobToDevice(blob, fileName, dirHandle = null) {
       if (!blob) return;
-      await saveBlobToDevice(blob, fileName, null);
-      showToast("تم حفظ الصورة");
+      if (dirHandle) {
+        try {
+          const fh = await dirHandle.getFileHandle(fileName, { create: true });
+          const w = await fh.createWritable();
+          await w.write(blob);
+          await w.close();
+          return;
+        } catch (_) {}
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    $("downloadQrBtn").addEventListener("click", async () => {
+      if (!selectedCard) return;
+      const blob = await new Promise((res) => $("qrCanvas").toBlob(res, "image/png"));
+      if (!blob) return;
+      await saveBlobToDevice(blob, `wadiaa-${safeFileName(getStudentFullName(selectedCard))}.png`, null);
+      showToast("تم حفظ QR بالاسم واللقب");
     });
 
-    $("print-single-qr-btn").addEventListener("click", async () => {
-      if (!selectedItem) return;
+    $("copyCipherBtn").addEventListener("click", async () => {
+      if (!selectedCipher) return;
+      await navigator.clipboard?.writeText(selectedCipher).catch(() => {});
+      showToast("تم نسخ الشيفرة الرقمية");
+    });
+
+    $("closeQrBtn").addEventListener("click", () => $("qrPanel").classList.add("hidden"));
+
+    $("printSingleQrBtn").addEventListener("click", async () => {
+      if (!selectedCard) return;
       const sheet = $("print-sheet");
       sheet.innerHTML = "";
       const tempCanvas = document.createElement("canvas");
-      const cipher = await buildNumericEncryptedPayload(selectedItem);
-      await renderQrCanvas(cipher, selectedItem, tempCanvas);
-
+      const cipher = await buildNumericEncryptedPayload(selectedCard);
+      await renderQrCanvas(cipher, getStudentFullName(selectedCard), tempCanvas);
       const card = document.createElement("div");
       card.className = "print-card";
       const img = document.createElement("img");
@@ -1184,60 +821,38 @@
       window.print();
     });
 
-    async function ensureBatchItems() {
-      await runStudentSearch();
-      return lastResults;
-    }
-
-    $("batch-download-btn").addEventListener("click", async () => {
-      const items = await ensureBatchItems();
-      if (!items.length) {
-        showToast("لا توجد نتائج");
-        return;
-      }
-
-      const btn = $("batch-download-btn");
+    $("batchDownloadBtn").addEventListener("click", async () => {
+      const targets = getSchoolBulkTargets();
+      if (!targets.length) { showToast("لا توجد نتائج للمدرسة"); return; }
+      const btn = $("batchDownloadBtn");
       btn.disabled = true;
       const tempCanvas = document.createElement("canvas");
-      batchDirHandle = await pickBatchDirectoryIfSupported();
-
+      batchDirHandle = typeof window.showDirectoryPicker === "function"
+        ? await window.showDirectoryPicker({ mode: "readwrite" }).catch(() => null)
+        : null;
       try {
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i];
-          $("batch-progress").textContent = `${i + 1} / ${items.length}`;
+        for (let i = 0; i < targets.length; i++) {
+          const item = targets[i];
+          $("batchProgress").textContent = `${i + 1} / ${targets.length}`;
           const cipher = await buildNumericEncryptedPayload(item);
-          await renderQrCanvas(cipher, item, tempCanvas);
-
+          await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
           const blob = await new Promise((res) => tempCanvas.toBlob(res, "image/png"));
-          const fileName = `wadiaa-${i + 1}-${safeFileName(item.title)}.png`;
-          await saveBlobToDevice(blob, fileName, batchDirHandle);
-
-          if (!batchDirHandle) {
-            await new Promise((r) => setTimeout(r, 260));
-          }
+          await saveBlobToDevice(blob, `wadiaa-${i + 1}-${safeFileName(getStudentFullName(item))}.png`, batchDirHandle);
+          if (!batchDirHandle) await new Promise((r) => setTimeout(r, 240));
         }
-        showToast("تم الحفظ");
-      } finally {
-        btn.disabled = false;
-      }
+        showToast("تم حفظ كل بطاقات QR");
+      } finally { btn.disabled = false; }
     });
 
-    $("batch-print-btn").addEventListener("click", async () => {
-      const items = await ensureBatchItems();
-      if (!items.length) {
-        showToast("لا توجد نتائج");
-        return;
-      }
-
+    $("batchPrintBtn").addEventListener("click", async () => {
+      const targets = getSchoolBulkTargets();
+      if (!targets.length) { showToast("لا توجد نتائج للمدرسة"); return; }
       const sheet = $("print-sheet");
       sheet.innerHTML = "";
       const tempCanvas = document.createElement("canvas");
-
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
+      for (const item of targets) {
         const cipher = await buildNumericEncryptedPayload(item);
-        await renderQrCanvas(cipher, item, tempCanvas);
-
+        await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
         const card = document.createElement("div");
         card.className = "print-card";
         const img = document.createElement("img");
@@ -1245,9 +860,155 @@
         card.appendChild(img);
         sheet.appendChild(card);
       }
-
       window.print();
     });
+
+    // ===== وضع قراءة المعلم =====
+    function setReaderContact(id, href, enabled) {
+      const node = $(id);
+      node.href = enabled && href ? href : "#";
+      node.classList.toggle("off", !(enabled && href));
+    }
+
+    $("teacherVerifyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("readerError").textContent = "";
+      $("readerCardView").classList.add("hidden");
+
+      const school = cleanDigits($("readerSchoolInput").value);
+      const pin = normalizePin($("readerPinInput").value);
+      const stNum = normalizeStudentNo($("readerStudentInput").value);
+      const classNum = cleanText($("readerClassInput").value);
+      const cipher = cleanDigits($("readerCipherInput").value);
+
+      try {
+        const payload = await decryptNumericPayload(cipher, school, pin, stNum, classNum);
+        if (!auth.currentUser) await signInAnonymously(auth).catch(() => null);
+
+        let matched = null;
+        const snap = await getDocs(query(collection(db, "profiles"), where("schoolNum", "==", school), limit(120))).catch(() => null);
+        snap?.forEach((d) => {
+          if (matched) return;
+          const data = d.data() || {};
+          if (
+            normalizePin(data.teacherPin || "") === pin
+            && normalizeStudentNo(data.studentNumber ?? data.studentNum ?? "") === stNum
+            && normalizeClassNum(data.classNum || "") === normalizeClassNum(classNum)
+          ) {
+            matched = data;
+          }
+        });
+
+        const suspended = matched ? isSuspended(matched) : false;
+        const fullName = cleanText(matched ? getStudentFullName(matched) : payload.t || `تلميذ رقم ${stNum}`);
+
+        $("readerRole").textContent = "وضع القراءة — ملف التلميذ";
+        $("readerName").textContent = fullName;
+        $("readerMeta").textContent = `المدرسة: ${school} | المستوى: ${classNum} | رقم التلميذ: ${stNum}`;
+        $("readerCardView").classList.remove("hidden");
+
+        if (suspended) {
+          $("readerSuspendedBox").classList.remove("hidden");
+          $("readerContactsGrid").classList.add("hidden");
+          return;
+        }
+        $("readerSuspendedBox").classList.add("hidden");
+        $("readerContactsGrid").classList.remove("hidden");
+
+        const phone = cleanDigits(matched?.phone || "");
+        const whatsapp = cleanDigits(matched?.whatsapp || "");
+        const email = normalizeEmail(matched?.guardianEmail || matched?.email || payload.e || "");
+        const maps = cleanText(matched?.homeMaps || "");
+        const mapHref = maps ? (/^https?:\/\//i.test(maps) ? maps : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(maps)}`) : "";
+
+        setReaderContact("rTel", `tel:${phone}`, Boolean(phone));
+        setReaderContact("rWa", `https://wa.me/${whatsapp}`, Boolean(whatsapp));
+        setReaderContact("rMail", `mailto:${email}`, Boolean(email));
+        setReaderContact("rMap", mapHref, Boolean(mapHref));
+      } catch (err) {
+        $("readerError").textContent = err?.message || "تعذر فك التشفير: تحقق من رقم المدرسة وPIN ورقم التلميذ والمستوى الدراسي.";
+      }
+    });
+
+    // ===== أحداث الواجهة والترس والمصادقة =====
+    [studentsBox, schoolsBox, allCardsBox].forEach((box) => box.addEventListener("toggle", () => { currentPage = 1; renderTable(); }));
+
+    gearBtn.addEventListener("click", () => {
+      gearPanel.classList.toggle("hidden");
+      gearMsg.textContent = "";
+      if (!gearUnlocked) { gearAuthBox.classList.remove("hidden"); gearContent.classList.add("hidden"); gearPasswordInput.focus(); }
+    });
+
+    unlockGearBtn.addEventListener("click", async () => {
+      gearMsg.textContent = ""; unlockGearBtn.disabled = true;
+      try {
+        await verifyCurrentAdminPassword(gearPasswordInput.value);
+        gearUnlocked = true; gearPasswordInput.value = "";
+        gearAuthBox.classList.add("hidden"); gearContent.classList.remove("hidden");
+      } catch (_) { gearMsg.textContent = "كلمة السر غير صحيحة."; }
+      finally { unlockGearBtn.disabled = false; }
+    });
+
+    lockGearBtn.addEventListener("click", resetGearLock);
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault(); loginMsg.textContent = "";
+      try {
+        const cred = await signInWithEmailAndPassword(auth, $("emailInput").value.trim(), $("passwordInput").value);
+        if (!cred.user.emailVerified) {
+          blockNextAuthRedirect = true; await signOut(auth);
+          loginMsg.textContent = "يرجى تفعيل الحساب عبر الرسالة المرسلة إلى بريدك الإلكتروني أولاً.";
+        }
+      } catch (err) { loginMsg.textContent = err.message; }
+    });
+
+    signupBtn.addEventListener("click", async () => {
+      const email = $("emailInput").value.trim(), password = $("passwordInput").value;
+      if (!email || password.length < 6) { loginMsg.textContent = "أدخل بريداً إلكترونياً صحيحاً وكلمة سر من 6 أحرف فأكثر."; return; }
+      loginMsg.textContent = "";
+      try {
+        blockNextAuthRedirect = true;
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        await sendEmailVerification(cred.user); await signOut(auth);
+        loginMsg.textContent = "تم إنشاء الحساب. تم إرسال رسالة تفعيل إلى بريدك الإلكتروني.";
+      } catch (err) { blockNextAuthRedirect = false; loginMsg.textContent = err.message; }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (isTeacherReaderMode) {
+        loginCard.classList.add("hidden"); dashboard.classList.add("hidden"); teacherReaderGate.classList.remove("hidden");
+        $("readerSchoolInput").value = cleanDigits(params.get("school") || "");
+        $("readerPinInput").value = cleanDigits(params.get("pin") || "");
+        $("readerStudentInput").value = cleanDigits(params.get("student") || "");
+        $("readerClassInput").value = cleanText(params.get("class") || "");
+        $("readerCipherInput").value = cleanDigits(params.get("cipher") || "");
+        return;
+      }
+      teacherReaderGate.classList.add("hidden");
+      if (blockNextAuthRedirect) { if (!user) blockNextAuthRedirect = false; return; }
+      if (!user || user.isAnonymous) { resetGearLock(); dashboard.classList.add("hidden"); loginCard.classList.remove("hidden"); return; }
+      if (!user.emailVerified) { loginMsg.textContent = "يرجى تفعيل الحساب عبر الرسالة المرسلة إلى بريدك الإلكتروني أولاً."; await signOut(auth); return; }
+      loginCard.classList.add("hidden"); dashboard.classList.remove("hidden");
+      adminIdentity.textContent = user.email || user.uid;
+      await loadCards();
+    });
+
+    [studentNameInput, studentSchoolInput, studentPinInput, studentClassInput, studentNumberInput, schoolBulkInput].forEach((input) => {
+      input.addEventListener("input", () => { currentPage = 1; renderTable(); });
+    });
+
+    $("clearStudentFilterBtn").addEventListener("click", () => {
+      [studentNameInput, studentSchoolInput, studentPinInput, studentClassInput, studentNumberInput].forEach((input) => { input.value = ""; });
+      currentPage = 1; renderTable();
+    });
+
+    $("suspendAllBtn").addEventListener("click", () => applyBatchStatus(allCards, true, "إيقاف الكل", "all", true));
+    $("activateAllBtn").addEventListener("click", () => applyBatchStatus(allCards, false, "تفعيل الكل", "all", false));
+
+    prevPageBtn.addEventListener("click", () => { if (currentPage > 1) { currentPage--; renderTable(); } });
+    nextPageBtn.addEventListener("click", () => { currentPage++; renderTable(); });
+    $("refreshBtn").addEventListener("click", loadCards);
+    $("logoutBtn").addEventListener("click", () => signOut(auth));
   </script>
 </body>
 </html>
