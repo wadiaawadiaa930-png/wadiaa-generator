@@ -119,7 +119,6 @@
         <input id="readerSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" required />
         <input id="readerPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" required />
         <input id="readerStudentInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" required />
-        <input id="readerClassInput" type="text" dir="auto" placeholder="المستوى الدراسي" required />
         <input id="readerCipherInput" type="text" inputmode="numeric" dir="ltr" placeholder="الشيفرة الرقمية (تبدأ بـ 9)" required />
         <button type="submit" class="btn-ok">فك التشفير وعرض الملف</button>
       </form>
@@ -195,7 +194,6 @@
         <div class="row">
           <input id="studentSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" />
           <input id="studentPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" />
-          <input id="studentClassInput" type="text" dir="auto" placeholder="المستوى الدراسي" />
           <input id="studentNumberInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" />
           <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل QR الكل</button>
           <button type="button" id="batchPrintBtn" class="btn-primary hidden">طباعة PVC الكل</button>
@@ -227,7 +225,6 @@
                 <th>الاسم واللقب</th>
                 <th>المدرسة</th>
                 <th>PIN</th>
-                <th>المستوى</th>
                 <th>الحالة</th>
               </tr>
             </thead>
@@ -301,7 +298,6 @@
 
     const studentSchoolInput = $("studentSchoolInput");
     const studentPinInput = $("studentPinInput");
-    const studentClassInput = $("studentClassInput");
     const studentNumberInput = $("studentNumberInput");
     const adminSchoolInput = $("adminSchoolInput");
 
@@ -412,14 +408,13 @@
     async function buildNumericEncryptedPayload(card) {
       const school = cleanDigits(card.schoolNum || card.schoolName || "");
       const pin = normalizePin(card.teacherPin || card.pin || "");
-      const classNum = normalizeClassNum(card.classNum || "");
       const stNum = normalizeStudentNo(card.studentNumber ?? card.studentNum ?? "");
-      const keyScope = `${school}:${pin}:${classNum}:${stNum}`;
+      const keyScope = `${school}:${pin}:${stNum}`;
 
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(school, keyScope);
       const record = {
-        s: school, p: pin, c: classNum, n: stNum,
+        s: school, p: pin, n: stNum,
         t: getStudentFullName(card),
         e: normalizeEmail(card.guardianEmail || card.email || ""),
         r: "student",
@@ -435,7 +430,7 @@
       return bytesToDigits(packed);
     }
 
-    async function decryptNumericPayload(cipherDigits, schoolNum, pin, studentNum, classNum) {
+    async function decryptNumericPayload(cipherDigits, schoolNum, pin, studentNum) {
       const packed = digitsToBytes(cipherDigits);
       const ivLen = packed[0];
       if (ivLen !== 12 || packed.length <= 13) throw new Error("شيفرة تالفة.");
@@ -445,16 +440,28 @@
       const school = cleanDigits(schoolNum);
       const normPin = normalizePin(pin);
       const normNum = normalizeStudentNo(studentNum);
-      const normClass = normalizeClassNum(classNum);
 
-      const key = await deriveAesKey(school, `${school}:${normPin}:${normClass}:${normNum}`);
-      const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: iv }, key, cipherBytes);
-      const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+      const scopes = [`${school}:${normPin}:${normNum}`];
+      if (params.get("class")) scopes.push(`${school}:${normPin}:${normalizeClassNum(params.get("class"))}:${normNum}`);
+
+      let parsed = null;
+      let lastErr = null;
+      for (const scope of scopes) {
+        try {
+          const key = await deriveAesKey(school, scope);
+          const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: iv }, key, cipherBytes);
+          parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!parsed) throw lastErr || new Error("تعذر فك التشفير.");
+
       if (
         cleanDigits(parsed.s) !== school
         || normalizePin(parsed.p) !== normPin
         || normalizeStudentNo(parsed.n) !== normNum
-        || normalizeClassNum(parsed.c) !== normClass
       ) {
         throw new Error("عدم تطابق البيانات.");
       }
@@ -562,7 +569,6 @@
     async function applySearchFilters() {
       const school = normalizeText(studentSchoolInput.value);
       const pin = normalizeText(studentPinInput.value);
-      const classQuery = normalizeText(studentClassInput.value);
       const studentNum = studentNumberInput.value.trim();
 
       if (!school) {
@@ -578,9 +584,8 @@
         .filter((c) => {
           const sMatch = normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school);
           const pMatch = !pin || normalizeText(c.teacherPin).includes(pin);
-          const cMatch = !classQuery || normalizeText(c.classNum).includes(classQuery);
           const nMatch = !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum;
-          return sMatch && pMatch && cMatch && nMatch;
+          return sMatch && pMatch && nMatch;
         })
         .sort((a, b) => parseInt(a.studentNumber ?? a.studentNum ?? "999999", 10) - parseInt(b.studentNumber ?? b.studentNum ?? "999999", 10));
 
@@ -597,7 +602,6 @@
           <td><strong>${escapeHtml(getStudentFullName(c))}</strong></td>
           <td>${escapeHtml(c.schoolNum || c.schoolName || "-")}</td>
           <td>${escapeHtml(c.teacherPin ?? "-")}</td>
-          <td>${escapeHtml(c.classNum ?? "-")}</td>
           <td><span class="badge ${susp ? "badge-bad" : "badge-ok"}">${susp ? "معلّق" : "نشط"}</span></td>
         `;
         tr.addEventListener("click", () => showQrForCard(c));
@@ -735,11 +739,10 @@
       const school = cleanDigits($("readerSchoolInput").value);
       const pin = normalizePin($("readerPinInput").value);
       const stNum = normalizeStudentNo($("readerStudentInput").value);
-      const classNum = cleanText($("readerClassInput").value);
       const cipher = cleanDigits($("readerCipherInput").value);
 
       try {
-        const payload = await decryptNumericPayload(cipher, school, pin, stNum, classNum);
+        const payload = await decryptNumericPayload(cipher, school, pin, stNum);
         if (!auth.currentUser) await signInAnonymously(auth).catch(() => null);
 
         let matched = null;
@@ -750,7 +753,6 @@
           if (
             normalizePin(data.teacherPin || "") === pin
             && normalizeStudentNo(data.studentNumber ?? data.studentNum ?? "") === stNum
-            && normalizeClassNum(data.classNum || "") === normalizeClassNum(classNum)
           ) {
             matched = data;
           }
@@ -761,7 +763,7 @@
 
         $("readerRole").textContent = "وضع القراءة — ملف التلميذ";
         $("readerName").textContent = fullName;
-        $("readerMeta").textContent = `المدرسة: ${school} | المستوى: ${classNum} | رقم التلميذ: ${stNum}`;
+        $("readerMeta").textContent = `المدرسة: ${school} | رقم التلميذ: ${stNum}`;
         $("readerCardView").classList.remove("hidden");
 
         if (suspended) {
@@ -835,7 +837,6 @@
         $("readerSchoolInput").value = cleanDigits(params.get("school") || "");
         $("readerPinInput").value = cleanDigits(params.get("pin") || "");
         $("readerStudentInput").value = cleanDigits(params.get("student") || "");
-        $("readerClassInput").value = cleanText(params.get("class") || "");
         $("readerCipherInput").value = cleanDigits(params.get("cipher") || "");
         return;
       }
@@ -848,7 +849,7 @@
       await loadCards();
     });
 
-    [studentSchoolInput, studentPinInput, studentClassInput, studentNumberInput].forEach((input) => {
+    [studentSchoolInput, studentPinInput, studentNumberInput].forEach((input) => {
       input.addEventListener("input", applySearchFilters);
     });
 
