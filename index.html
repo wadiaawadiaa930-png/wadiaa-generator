@@ -316,7 +316,6 @@
     let blockNextAuthRedirect = false;
     let gearUnlocked = false;
     let selectedCard = null;
-    let batchDirHandle = null;
 
     function showToast(msg) {
       const t = $("toast");
@@ -534,13 +533,11 @@
       });
     }
 
-    // ===== إنشاء ملف PDF مستقل لكل تلميذ باسمه =====
     function canvasToPdfBlob(canvas) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة.");
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [42, 49] });
-      const dataUrl = canvas.toDataURL("image/png", 1.0);
-      pdf.addImage(dataUrl, "PNG", 1, 1, 40, 47);
+      pdf.addImage(canvas.toDataURL("image/png", 1.0), "PNG", 1, 1, 40, 47);
       return pdf.output("blob");
     }
 
@@ -650,21 +647,14 @@
       showToast("تم التحديث");
     }
 
-    async function saveBlobToDevice(blob, fileName, dirHandle = null) {
-      if (!blob) return;
-      if (dirHandle) {
-        try {
-          const fh = await dirHandle.getFileHandle(fileName, { create: true });
-          const w = await fh.createWritable();
-          await w.write(blob);
-          await w.close();
-          return;
-        } catch (_) {}
-      }
+    function triggerBlobDownload(blob, fileName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = fileName;
-      document.body.appendChild(a); a.click(); a.remove();
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
@@ -672,8 +662,7 @@
       if (!selectedCard) return;
       try {
         const pdfBlob = canvasToPdfBlob($("qrCanvas"));
-        const fileName = `${safeFileName(getStudentFullName(selectedCard))}.pdf`;
-        await saveBlobToDevice(pdfBlob, fileName, null);
+        triggerBlobDownload(pdfBlob, `${safeFileName(getStudentFullName(selectedCard))}.pdf`);
         showToast("تم حفظ PDF");
       } catch (err) {
         dashMsg.textContent = err.message;
@@ -698,27 +687,31 @@
 
     $("batchDownloadBtn").addEventListener("click", async () => {
       if (!filteredCards.length) return;
+      const { jsPDF } = window.jspdf || {};
+      if (!jsPDF) { dashMsg.textContent = "مكتبة PDF غير متوفرة."; return; }
+
       const btn = $("batchDownloadBtn");
       btn.disabled = true;
       const tempCanvas = document.createElement("canvas");
-      batchDirHandle = typeof window.showDirectoryPicker === "function"
-        ? await window.showDirectoryPicker({ mode: "readwrite" }).catch(() => null)
-        : null;
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [42, 49] });
+
       try {
         for (let i = 0; i < filteredCards.length; i++) {
           const item = filteredCards[i];
           $("batchProgress").textContent = `${i + 1} / ${filteredCards.length}`;
+          if (i > 0) pdf.addPage([42, 49], "portrait");
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
-          const pdfBlob = canvasToPdfBlob(tempCanvas);
-          const fileName = `${safeFileName(getStudentFullName(item))}.pdf`;
-          await saveBlobToDevice(pdfBlob, fileName, batchDirHandle);
-          if (!batchDirHandle) await new Promise((r) => setTimeout(r, 260));
+          pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", 1, 1, 40, 47);
         }
-        showToast("تم تحميل كل ملفات PDF");
+        const pinLabel = cleanDigits(studentPinInput.value) || cleanDigits(filteredCards[0]?.teacherPin || "") || "ALL";
+        triggerBlobDownload(pdf.output("blob"), `PIN_${pinLabel}.pdf`);
+        showToast(`تم حفظ PDF باسم PIN_${pinLabel}`);
       } catch (err) {
         dashMsg.textContent = err.message;
-      } finally { btn.disabled = false; }
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     // ===== وضع قراءة المعلم =====
