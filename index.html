@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>وديعة أدمن — مولد QR المشفر</title>
+  <title>وديعة مولد — QR المشفر</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -137,9 +138,9 @@
       </div>
     </section>
 
-    <!-- تسجيل الدخول (أدمن) -->
+    <!-- تسجيل الدخول -->
     <section id="loginCard" class="card">
-      <h2 style="margin:0 0 14px;">وديع أدمن — مولد QR المشفر</h2>
+      <h2 style="margin:0 0 14px;">وديعة مولد — QR المشفر</h2>
       <form id="loginForm" class="row">
         <input id="emailInput" type="email" placeholder="البريد الإلكتروني" required />
         <input id="passwordInput" type="password" placeholder="كلمة السر" minlength="6" required />
@@ -153,7 +154,7 @@
     <section id="dashboard" class="hidden">
       <div class="card">
         <div class="top-bar">
-          <h1 class="top-title">وديع أدمن</h1>
+          <h1 class="top-title">وديعة مولد</h1>
           <div class="gear-box">
             <button type="button" id="gearBtn" title="الإعدادات">⚙</button>
             <div id="gearPanel" class="gear-panel hidden">
@@ -195,8 +196,7 @@
           <input id="studentSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" />
           <input id="studentPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" />
           <input id="studentNumberInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" />
-          <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل QR الكل</button>
-          <button type="button" id="batchPrintBtn" class="btn-primary hidden">طباعة PVC الكل</button>
+          <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل الكل (PDF)</button>
         </div>
         <div id="batchProgress" class="msg"></div>
         <div id="dashMsg" class="msg"></div>
@@ -209,7 +209,7 @@
             <canvas id="qrCanvas" width="320" height="372"></canvas>
           </div>
           <div class="row">
-            <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PNG</button>
+            <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PDF</button>
             <button type="button" id="printSingleQrBtn" class="btn-primary">طباعة PVC</button>
           </div>
         </div>
@@ -264,7 +264,7 @@
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
 
-    const APP_NAME = "wadiaa-admin-qr-generator";
+    const APP_NAME = "wadiaa-generator";
     const app = getApps().some((a) => a.name === APP_NAME)
       ? getApp(APP_NAME)
       : initializeApp(firebaseConfig, APP_NAME);
@@ -534,6 +534,16 @@
       });
     }
 
+    // ===== إنشاء ملف PDF مستقل لكل تلميذ باسمه =====
+    function canvasToPdfBlob(canvas) {
+      const { jsPDF } = window.jspdf || {};
+      if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة.");
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [42, 49] });
+      const dataUrl = canvas.toDataURL("image/png", 1.0);
+      pdf.addImage(dataUrl, "PNG", 1, 1, 40, 47);
+      return pdf.output("blob");
+    }
+
     async function showQrForCard(card) {
       selectedCard = card;
       const fullName = getStudentFullName(card);
@@ -575,7 +585,6 @@
         filteredCards = [];
         resultsCard.classList.add("hidden");
         $("batchDownloadBtn").classList.add("hidden");
-        $("batchPrintBtn").classList.add("hidden");
         $("qrPanel").classList.add("hidden");
         return;
       }
@@ -590,7 +599,6 @@
         .sort((a, b) => parseInt(a.studentNumber ?? a.studentNum ?? "999999", 10) - parseInt(b.studentNumber ?? b.studentNum ?? "999999", 10));
 
       $("batchDownloadBtn").classList.toggle("hidden", filteredCards.length === 0);
-      $("batchPrintBtn").classList.toggle("hidden", filteredCards.length === 0);
 
       tbody.innerHTML = "";
       filteredCards.forEach((c) => {
@@ -662,10 +670,14 @@
 
     $("downloadQrBtn").addEventListener("click", async () => {
       if (!selectedCard) return;
-      const blob = await new Promise((res) => $("qrCanvas").toBlob(res, "image/png"));
-      if (!blob) return;
-      await saveBlobToDevice(blob, `wadiaa-${safeFileName(getStudentFullName(selectedCard))}.png`, null);
-      showToast("تم حفظ PNG");
+      try {
+        const pdfBlob = canvasToPdfBlob($("qrCanvas"));
+        const fileName = `${safeFileName(getStudentFullName(selectedCard))}.pdf`;
+        await saveBlobToDevice(pdfBlob, fileName, null);
+        showToast("تم حفظ PDF");
+      } catch (err) {
+        dashMsg.textContent = err.message;
+      }
     });
 
     $("printSingleQrBtn").addEventListener("click", async () => {
@@ -698,30 +710,15 @@
           $("batchProgress").textContent = `${i + 1} / ${filteredCards.length}`;
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
-          const blob = await new Promise((res) => tempCanvas.toBlob(res, "image/png"));
-          await saveBlobToDevice(blob, `wadiaa-${i + 1}-${safeFileName(getStudentFullName(item))}.png`, batchDirHandle);
-          if (!batchDirHandle) await new Promise((r) => setTimeout(r, 240));
+          const pdfBlob = canvasToPdfBlob(tempCanvas);
+          const fileName = `${safeFileName(getStudentFullName(item))}.pdf`;
+          await saveBlobToDevice(pdfBlob, fileName, batchDirHandle);
+          if (!batchDirHandle) await new Promise((r) => setTimeout(r, 260));
         }
-        showToast("تم تحميل الكل");
+        showToast("تم تحميل كل ملفات PDF");
+      } catch (err) {
+        dashMsg.textContent = err.message;
       } finally { btn.disabled = false; }
-    });
-
-    $("batchPrintBtn").addEventListener("click", async () => {
-      if (!filteredCards.length) return;
-      const sheet = $("print-sheet");
-      sheet.innerHTML = "";
-      const tempCanvas = document.createElement("canvas");
-      for (const item of filteredCards) {
-        const cipher = await buildNumericEncryptedPayload(item);
-        await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
-        const card = document.createElement("div");
-        card.className = "print-card";
-        const img = document.createElement("img");
-        img.src = tempCanvas.toDataURL("image/png");
-        card.appendChild(img);
-        sheet.appendChild(card);
-      }
-      window.print();
     });
 
     // ===== وضع قراءة المعلم =====
