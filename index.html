@@ -73,10 +73,11 @@
       display: flex; flex-direction: column; align-items: center; gap: 14px;
     }
     .qr-frame {
-      background: #ffffff; border-radius: 14px; padding: 12px;
+      background: #ffffff; border-radius: 16px; padding: 12px;
       border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+      width: 344px; height: 344px; max-width: 92vw;
     }
-    .qr-frame canvas { width: 270px; height: 428px; display: block; border-radius: 8px; }
+    .qr-frame canvas { width: 100%; height: 100%; aspect-ratio: 1 / 1; display: block; border-radius: 10px; }
 
     .table-wrap {
       overflow: auto; max-height: 62vh;
@@ -215,11 +216,11 @@
         <div id="dashMsg" class="msg"></div>
       </div>
 
-      <!-- لوحة QR المشفر (حفظ PDF فقط بمقاس بطاقة PVC) -->
+      <!-- لوحة QR المشفر (مربع أبيض 1:1 + PDF بمقاس بطاقة PVC) -->
       <div id="qrPanel" class="card hidden">
         <div class="qr-center-wrap">
           <div class="qr-frame">
-            <canvas id="qrCanvas" width="324" height="514"></canvas>
+            <canvas id="qrCanvas" width="480" height="480"></canvas>
           </div>
           <div class="row">
             <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PDF (مقاس بطاقة PVC)</button>
@@ -275,7 +276,7 @@
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
 
-    // مقاس بطاقة PVC القياسي (54mm × 85.6mm عمودي)
+    // مقاس بطاقة PVC القياسي (54mm × 85.6mm عمودي) عند تصدير PDF
     const PVC_W_MM = 54;
     const PVC_H_MM = 85.6;
 
@@ -486,7 +487,7 @@
       return parsed;
     }
 
-    // ===== رسم QR في منتصف بطاقة PVC البيضاء + الاسم واللقب تحت المربع الأسود =====
+    // ===== رسم QR في مربع أبيض متوازن (1:1) مع بقاء المربع الأسود في المنتصف دائماً =====
     function fitFontSize(ctx, text, maxWidth, startSize, minSize) {
       let size = startSize;
       while (size > minSize) {
@@ -511,12 +512,11 @@
         });
 
         const canvas = targetCanvas || $("qrCanvas");
-        // نسبة أبعاد بطاقة PVC القياسية (54 × 85.6)
-        const logicalW = 324;
-        const logicalH = 514;
-        const dpr = Math.min(window.devicePixelRatio || 1, 3);
-        canvas.width = logicalW * dpr;
-        canvas.height = logicalH * dpr;
+        // مربع أبيض صافٍ 1:1 (بدون صفحة بيضاء كبيرة)
+        const size = 540;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
         const ctx = canvas.getContext("2d");
 
         const tryDraw = (attempt = 0) => {
@@ -527,23 +527,27 @@
             ctx.save();
             ctx.scale(dpr, dpr);
 
+            // خلفية المربع الأبيض
             ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, logicalW, logicalH);
+            ctx.fillRect(0, 0, size, size);
 
-            const qrSize = 248;
-            const qrX = (logicalW - qrSize) / 2;
-            const qrY = (logicalH - qrSize) / 2 - 18;
+            // تمركز مربع QR الأسود في منتصف المربع الأبيض تماماً
+            const qrSize = 356;
+            const qrX = (size - qrSize) / 2;
+            const qrY = (size - qrSize) / 2;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            const maxTextW = logicalW - 28;
-            const fontSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
+            // كتابة الاسم واللقب مباشرة تحت المربع الأسود داخل الهوامش السفلية للمربع الأبيض
+            const maxTextW = size - 48;
+            const fontSize = fitFontSize(ctx, fullName, maxTextW, 30, 18);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
-            ctx.textBaseline = "top";
+            ctx.textBaseline = "middle";
             ctx.fillStyle = "#000000";
             ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 20, maxTextW);
+            const textCenterY = qrY + qrSize + (size - (qrY + qrSize)) / 2;
+            ctx.fillText(fullName, size / 2, textCenterY, maxTextW);
 
             ctx.restore();
             return resolve(canvas);
@@ -559,7 +563,12 @@
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة.");
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
-      pdf.addImage(canvas.toDataURL("image/png", 1.0), "PNG", 0, 0, PVC_W_MM, PVC_H_MM);
+      const side = Math.min(PVC_W_MM, PVC_H_MM);
+      const x = (PVC_W_MM - side) / 2;
+      const y = (PVC_H_MM - side) / 2;
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(0, 0, PVC_W_MM, PVC_H_MM, "F");
+      pdf.addImage(canvas.toDataURL("image/png", 1.0), "PNG", x, y, side, side);
       return pdf.output("blob");
     }
 
@@ -633,15 +642,13 @@
         })
         .sort((a, b) => parseInt(a.studentNumber ?? a.studentNum ?? "999999", 10) - parseInt(b.studentNumber ?? b.studentNum ?? "999999", 10));
 
-      let statsHtml = "";
       if (pin) {
-        statsHtml = `<div>عدد التلاميذ: <strong>${pinMatches.length}</strong></div>`;
+        searchStatsBox.innerHTML = `<div>عدد التلاميذ: <strong>${pinMatches.length}</strong></div>`;
       } else if (school) {
-        statsHtml = `<div>عدد تلاميذ المدرسة: <strong>${schoolMatches.length}</strong></div>`;
+        searchStatsBox.innerHTML = `<div>عدد تلاميذ المدرسة: <strong>${schoolMatches.length}</strong></div>`;
       } else {
-        statsHtml = `<div>عدد النتائج: <strong>${filteredCards.length}</strong></div>`;
+        searchStatsBox.innerHTML = `<div>عدد النتائج: <strong>${filteredCards.length}</strong></div>`;
       }
-      searchStatsBox.innerHTML = statsHtml;
       searchStatsBox.classList.remove("hidden");
 
       $("batchDownloadBtn").classList.toggle("hidden", filteredCards.length === 0);
@@ -745,15 +752,20 @@
       btn.disabled = true;
       const tempCanvas = document.createElement("canvas");
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
+      const side = Math.min(PVC_W_MM, PVC_H_MM);
+      const x = (PVC_W_MM - side) / 2;
+      const y = (PVC_H_MM - side) / 2;
 
       try {
         for (let i = 0; i < filteredCards.length; i++) {
           const item = filteredCards[i];
           $("batchProgress").textContent = `جارٍ تجهيز: ${i + 1} / ${filteredCards.length}`;
           if (i > 0) pdf.addPage([PVC_W_MM, PVC_H_MM], "portrait");
+          pdf.setFillColor(255, 255, 255);
+          pdf.rect(0, 0, PVC_W_MM, PVC_H_MM, "F");
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
-          pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, PVC_W_MM, PVC_H_MM);
+          pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", x, y, side, side);
         }
         const pinLabel = cleanDigits(studentPinInput.value) || cleanDigits(filteredCards[0]?.teacherPin || "") || "ALL";
         triggerBlobDownload(pdf.output("blob"), `PIN_${pinLabel}.pdf`);
