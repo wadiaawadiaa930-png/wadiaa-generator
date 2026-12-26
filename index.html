@@ -27,6 +27,7 @@
     .container { max-width: 1120px; margin: 0 auto; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
 
     .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .top-title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -59,6 +60,7 @@
     .btn-ok { background: #15803d; border-color: #15803d; }
     .btn-warn { background: #b45309; border-color: #b45309; }
     .btn-bad { background: #b91c1c; border-color: #b91c1c; }
+    .btn-muted { background: #334155; border-color: #475569; }
 
     .gear-box { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
     .gear-panel {
@@ -196,11 +198,17 @@
 
       <!-- خانة التلاميذ والبحث -->
       <div class="card">
-        <div class="row">
-          <input id="studentSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" />
-          <input id="studentPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" />
-          <input id="studentNumberInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" />
-          <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل الكل (PDF)</button>
+        <div class="stack">
+          <div class="row">
+            <input id="studentNameInput" type="text" placeholder="بحث عن التلميذ بالاسم واللقب" />
+            <button type="button" id="clearSearchBtn" class="btn-muted">مسح سريع</button>
+          </div>
+          <div class="row">
+            <input id="studentSchoolInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم المدرسة" />
+            <input id="studentPinInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم PIN" />
+            <input id="studentNumberInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" />
+            <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل الكل (PDF)</button>
+          </div>
         </div>
         <div id="searchStatsBox" class="info-box hidden"></div>
         <div id="batchProgress" class="msg"></div>
@@ -305,9 +313,11 @@
     const totalStudentsBadge = $("totalStudentsBadge");
     const searchStatsBox = $("searchStatsBox");
 
+    const studentNameInput = $("studentNameInput");
     const studentSchoolInput = $("studentSchoolInput");
     const studentPinInput = $("studentPinInput");
     const studentNumberInput = $("studentNumberInput");
+    const clearSearchBtn = $("clearSearchBtn");
     const adminSchoolInput = $("adminSchoolInput");
 
     const gearBtn = $("gearBtn");
@@ -517,18 +527,15 @@
             ctx.save();
             ctx.scale(dpr, dpr);
 
-            // خلفية بيضاء كاملة بحجم بطاقة PVC
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
-            // تمركز مربع الـ QR الأسود في المنتصف تماماً أفقياً وعمودياً مع مساحة متوازنة للاسم أسفله
             const qrSize = 248;
             const qrX = (logicalW - qrSize) / 2;
             const qrY = (logicalH - qrSize) / 2 - 18;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
-            // كتابة الاسم واللقب تحت المربع الأسود مباشرة وفي المنتصف
             const maxTextW = logicalW - 28;
             const fontSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
             ctx.direction = "rtl";
@@ -596,11 +603,12 @@
     }
 
     async function applySearchFilters() {
+      const nameQuery = normalizeText(studentNameInput.value);
       const school = normalizeText(studentSchoolInput.value);
       const pin = normalizeText(studentPinInput.value);
       const studentNum = studentNumberInput.value.trim();
 
-      if (!school) {
+      if (!nameQuery && !school && !pin) {
         filteredCards = [];
         resultsCard.classList.add("hidden");
         searchStatsBox.classList.add("hidden");
@@ -609,22 +617,29 @@
         return;
       }
 
-      const schoolMatches = allCards.filter((c) =>
-        normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school)
-      );
+      const schoolMatches = school
+        ? allCards.filter((c) => normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school))
+        : allCards;
 
       const pinMatches = pin
         ? schoolMatches.filter((c) => normalizeText(c.teacherPin).includes(pin))
         : schoolMatches;
 
       filteredCards = pinMatches
-        .filter((c) => !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum)
+        .filter((c) => {
+          const nMatch = !nameQuery || normalizeText(getStudentFullName(c)).includes(nameQuery);
+          const numMatch = !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum;
+          return nMatch && numMatch;
+        })
         .sort((a, b) => parseInt(a.studentNumber ?? a.studentNum ?? "999999", 10) - parseInt(b.studentNumber ?? b.studentNum ?? "999999", 10));
 
-      // تحديث خانة عدد التلاميذ المخصص حسب المدرسة / PIN
-      let statsHtml = `<div>عدد تلاميذ المدرسة: <strong>${schoolMatches.length}</strong></div>`;
+      let statsHtml = "";
       if (pin) {
-        statsHtml += `<div>عدد التلاميذ في رقم PIN (${escapeHtml(studentPinInput.value.trim())}): <strong>${pinMatches.length}</strong></div>`;
+        statsHtml = `<div>عدد التلاميذ: <strong>${pinMatches.length}</strong></div>`;
+      } else if (school) {
+        statsHtml = `<div>عدد تلاميذ المدرسة: <strong>${schoolMatches.length}</strong></div>`;
+      } else {
+        statsHtml = `<div>عدد النتائج: <strong>${filteredCards.length}</strong></div>`;
       }
       searchStatsBox.innerHTML = statsHtml;
       searchStatsBox.classList.remove("hidden");
@@ -652,7 +667,6 @@
 
       resultsCard.classList.toggle("hidden", filteredCards.length === 0);
 
-      // إظهار QR عند تحديد رقم تلميذ وإغلاقه تلقائياً عند مسح رقم التلميذ
       if (!studentNum) {
         closeQrPanel();
       } else if (filteredCards.length === 1) {
@@ -661,6 +675,17 @@
         closeQrPanel();
       }
     }
+
+    clearSearchBtn.addEventListener("click", () => {
+      studentNameInput.value = "";
+      studentSchoolInput.value = "";
+      studentPinInput.value = "";
+      studentNumberInput.value = "";
+      $("batchProgress").textContent = "";
+      dashMsg.textContent = "";
+      applySearchFilters();
+      showToast("تم مسح خانات البحث");
+    });
 
     function buildStatusPatch(suspend) {
       return suspend
@@ -700,7 +725,6 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
-    // حفظ PDF فردي باسم التلميذ وبمقاس بطاقة PVC
     $("downloadQrBtn").addEventListener("click", async () => {
       if (!selectedCard) return;
       try {
@@ -712,7 +736,6 @@
       }
     });
 
-    // تحميل جماعي PDF باسم رقم الـ PIN، كل صفحة تحتوي على بطاقة PVC مع QR واسم ولقب التلميذ
     $("batchDownloadBtn").addEventListener("click", async () => {
       if (!filteredCards.length) return;
       const { jsPDF } = window.jspdf || {};
@@ -868,7 +891,7 @@
       await loadCards();
     });
 
-    [studentSchoolInput, studentPinInput, studentNumberInput].forEach((input) => {
+    [studentNameInput, studentSchoolInput, studentPinInput, studentNumberInput].forEach((input) => {
       input.addEventListener("input", applySearchFilters);
     });
 
