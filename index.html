@@ -28,8 +28,24 @@
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
-    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .top-title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .top-title { margin: 0; font-size: 20px; font-weight: 800; }
+    .stats-pill {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 800; color: var(--accent);
+    }
+
+    .info-box {
+      margin-top: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      line-height: 1.8;
+      color: var(--text);
+    }
 
     input, select, button {
       border-radius: 10px; border: 1px solid var(--border); padding: 10px 12px;
@@ -58,7 +74,7 @@
       background: #ffffff; border-radius: 14px; padding: 12px;
       border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
     }
-    .qr-frame canvas { width: 280px; height: 325px; display: block; }
+    .qr-frame canvas { width: 270px; height: 428px; display: block; border-radius: 8px; }
 
     .table-wrap {
       overflow: auto; max-height: 62vh;
@@ -89,21 +105,6 @@
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
     #qr-source { display: none; }
-
-    @media print {
-      @page { size: 85.6mm 54mm; margin: 0; }
-      body { background: #fff !important; padding: 0 !important; margin: 0 !important; }
-      .container > :not(#print-sheet), .toast { display: none !important; }
-      #print-sheet {
-        display: flex !important; flex-wrap: wrap; align-items: center; justify-content: center;
-        width: 85.6mm; height: 54mm;
-      }
-      .print-card {
-        width: 34mm; height: 41mm; display: flex; align-items: center; justify-content: center;
-        break-inside: avoid; page-break-after: always;
-      }
-      .print-card img { width: 100%; height: 100%; object-fit: contain; }
-    }
   </style>
 </head>
 <body>
@@ -154,7 +155,10 @@
     <section id="dashboard" class="hidden">
       <div class="card">
         <div class="top-bar">
-          <h1 class="top-title">وديعة مولد</h1>
+          <div class="top-title-wrap">
+            <h1 class="top-title">وديعة مولد</h1>
+            <span id="totalStudentsBadge" class="stats-pill">إجمالي التلاميذ: 0</span>
+          </div>
           <div class="gear-box">
             <button type="button" id="gearBtn" title="الإعدادات">⚙</button>
             <div id="gearPanel" class="gear-panel hidden">
@@ -198,19 +202,19 @@
           <input id="studentNumberInput" type="text" inputmode="numeric" dir="ltr" placeholder="رقم التلميذ" />
           <button type="button" id="batchDownloadBtn" class="btn-ok hidden">تحميل الكل (PDF)</button>
         </div>
+        <div id="searchStatsBox" class="info-box hidden"></div>
         <div id="batchProgress" class="msg"></div>
         <div id="dashMsg" class="msg"></div>
       </div>
 
-      <!-- لوحة QR المشفر لبطاقات PVC -->
+      <!-- لوحة QR المشفر (حفظ PDF فقط بمقاس بطاقة PVC) -->
       <div id="qrPanel" class="card hidden">
         <div class="qr-center-wrap">
           <div class="qr-frame">
-            <canvas id="qrCanvas" width="320" height="372"></canvas>
+            <canvas id="qrCanvas" width="324" height="514"></canvas>
           </div>
           <div class="row">
-            <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PDF</button>
-            <button type="button" id="printSingleQrBtn" class="btn-primary">طباعة PVC</button>
+            <button type="button" id="downloadQrBtn" class="btn-ok">حفظ PDF (مقاس بطاقة PVC)</button>
           </div>
         </div>
       </div>
@@ -234,7 +238,6 @@
       </div>
     </section>
 
-    <section id="print-sheet" class="hidden"></section>
     <div id="qr-source"></div>
   </div>
 
@@ -246,7 +249,7 @@
       signInAnonymously, signOut, onAuthStateChanged
     } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs, doc, updateDoc, addDoc,
+      getFirestore, collection, getDocs, doc, addDoc,
       writeBatch, serverTimestamp, query, where, limit
     } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
@@ -263,6 +266,10 @@
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
+
+    // مقاس بطاقة PVC القياسي (54mm × 85.6mm عمودي)
+    const PVC_W_MM = 54;
+    const PVC_H_MM = 85.6;
 
     const APP_NAME = "wadiaa-generator";
     const app = getApps().some((a) => a.name === APP_NAME)
@@ -295,6 +302,8 @@
     const resultsCard = $("resultsCard");
     const tbody = $("cardsTableBody");
     const dashMsg = $("dashMsg");
+    const totalStudentsBadge = $("totalStudentsBadge");
+    const searchStatsBox = $("searchStatsBox");
 
     const studentSchoolInput = $("studentSchoolInput");
     const studentPinInput = $("studentPinInput");
@@ -467,7 +476,7 @@
       return parsed;
     }
 
-    // ===== رسم QR متوازن في المنتصف + الاسم واللقب تحته (PVC) =====
+    // ===== رسم QR في منتصف بطاقة PVC البيضاء + الاسم واللقب تحت المربع الأسود =====
     function fitFontSize(ctx, text, maxWidth, startSize, minSize) {
       let size = startSize;
       while (size > minSize) {
@@ -484,16 +493,17 @@
         $("qr-source").innerHTML = "";
         new QRCode($("qr-source"), {
           text: numericCipher,
-          width: 360,
-          height: 360,
+          width: 480,
+          height: 480,
           colorDark: "#000000",
           colorLight: "#ffffff",
           correctLevel: QRCode.CorrectLevel.H
         });
 
         const canvas = targetCanvas || $("qrCanvas");
-        const logicalW = 320;
-        const logicalH = 372;
+        // نسبة أبعاد بطاقة PVC القياسية (54 × 85.6)
+        const logicalW = 324;
+        const logicalH = 514;
         const dpr = Math.min(window.devicePixelRatio || 1, 3);
         canvas.width = logicalW * dpr;
         canvas.height = logicalH * dpr;
@@ -506,23 +516,28 @@
           if (ready) {
             ctx.save();
             ctx.scale(dpr, dpr);
+
+            // خلفية بيضاء كاملة بحجم بطاقة PVC
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, logicalW, logicalH);
 
-            const qrSize = 272;
+            // تمركز مربع الـ QR الأسود في المنتصف تماماً أفقياً وعمودياً مع مساحة متوازنة للاسم أسفله
+            const qrSize = 248;
             const qrX = (logicalW - qrSize) / 2;
-            const qrY = 20;
+            const qrY = (logicalH - qrSize) / 2 - 18;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
+            // كتابة الاسم واللقب تحت المربع الأسود مباشرة وفي المنتصف
             const maxTextW = logicalW - 28;
             const fontSize = fitFontSize(ctx, fullName, maxTextW, 24, 15);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
+            ctx.textBaseline = "top";
             ctx.fillStyle = "#000000";
             ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 40, maxTextW);
+            ctx.fillText(fullName, logicalW / 2, qrY + qrSize + 20, maxTextW);
+
             ctx.restore();
             return resolve(canvas);
           }
@@ -536,8 +551,8 @@
     function canvasToPdfBlob(canvas) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة.");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [42, 49] });
-      pdf.addImage(canvas.toDataURL("image/png", 1.0), "PNG", 1, 1, 40, 47);
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
+      pdf.addImage(canvas.toDataURL("image/png", 1.0), "PNG", 0, 0, PVC_W_MM, PVC_H_MM);
       return pdf.output("blob");
     }
 
@@ -547,6 +562,11 @@
       const cipher = await buildNumericEncryptedPayload(card);
       await renderQrCanvas(cipher, fullName, $("qrCanvas"));
       $("qrPanel").classList.remove("hidden");
+    }
+
+    function closeQrPanel() {
+      selectedCard = null;
+      $("qrPanel").classList.add("hidden");
     }
 
     // ===== جلب الملفات من profiles (أو parent_cards / students) =====
@@ -566,9 +586,11 @@
           }
         }
         allCards = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        totalStudentsBadge.textContent = `إجمالي التلاميذ: ${allCards.length}`;
         applySearchFilters();
       } catch (err) {
         allCards = [];
+        totalStudentsBadge.textContent = "إجمالي التلاميذ: 0";
         dashMsg.textContent = err.message;
       }
     }
@@ -581,19 +603,31 @@
       if (!school) {
         filteredCards = [];
         resultsCard.classList.add("hidden");
+        searchStatsBox.classList.add("hidden");
         $("batchDownloadBtn").classList.add("hidden");
-        $("qrPanel").classList.add("hidden");
+        closeQrPanel();
         return;
       }
 
-      filteredCards = allCards
-        .filter((c) => {
-          const sMatch = normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school);
-          const pMatch = !pin || normalizeText(c.teacherPin).includes(pin);
-          const nMatch = !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum;
-          return sMatch && pMatch && nMatch;
-        })
+      const schoolMatches = allCards.filter((c) =>
+        normalizeText(c.schoolNum).includes(school) || normalizeText(c.schoolName).includes(school)
+      );
+
+      const pinMatches = pin
+        ? schoolMatches.filter((c) => normalizeText(c.teacherPin).includes(pin))
+        : schoolMatches;
+
+      filteredCards = pinMatches
+        .filter((c) => !studentNum || String(c.studentNumber ?? c.studentNum ?? "") === studentNum)
         .sort((a, b) => parseInt(a.studentNumber ?? a.studentNum ?? "999999", 10) - parseInt(b.studentNumber ?? b.studentNum ?? "999999", 10));
+
+      // تحديث خانة عدد التلاميذ المخصص حسب المدرسة / PIN
+      let statsHtml = `<div>عدد تلاميذ المدرسة: <strong>${schoolMatches.length}</strong></div>`;
+      if (pin) {
+        statsHtml += `<div>عدد التلاميذ في رقم PIN (${escapeHtml(studentPinInput.value.trim())}): <strong>${pinMatches.length}</strong></div>`;
+      }
+      searchStatsBox.innerHTML = statsHtml;
+      searchStatsBox.classList.remove("hidden");
 
       $("batchDownloadBtn").classList.toggle("hidden", filteredCards.length === 0);
 
@@ -609,14 +643,22 @@
           <td>${escapeHtml(c.teacherPin ?? "-")}</td>
           <td><span class="badge ${susp ? "badge-bad" : "badge-ok"}">${susp ? "معلّق" : "نشط"}</span></td>
         `;
-        tr.addEventListener("click", () => showQrForCard(c));
+        tr.addEventListener("click", () => {
+          studentNumberInput.value = String(c.studentNumber ?? c.studentNum ?? "");
+          showQrForCard(c);
+        });
         tbody.appendChild(tr);
       });
 
       resultsCard.classList.toggle("hidden", filteredCards.length === 0);
 
-      if (studentNum && filteredCards.length === 1) {
+      // إظهار QR عند تحديد رقم تلميذ وإغلاقه تلقائياً عند مسح رقم التلميذ
+      if (!studentNum) {
+        closeQrPanel();
+      } else if (filteredCards.length === 1) {
         await showQrForCard(filteredCards[0]);
+      } else {
+        closeQrPanel();
       }
     }
 
@@ -658,33 +700,19 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
+    // حفظ PDF فردي باسم التلميذ وبمقاس بطاقة PVC
     $("downloadQrBtn").addEventListener("click", async () => {
       if (!selectedCard) return;
       try {
         const pdfBlob = canvasToPdfBlob($("qrCanvas"));
         triggerBlobDownload(pdfBlob, `${safeFileName(getStudentFullName(selectedCard))}.pdf`);
-        showToast("تم حفظ PDF");
+        showToast("تم حفظ PDF بمقاس بطاقة PVC");
       } catch (err) {
         dashMsg.textContent = err.message;
       }
     });
 
-    $("printSingleQrBtn").addEventListener("click", async () => {
-      if (!selectedCard) return;
-      const sheet = $("print-sheet");
-      sheet.innerHTML = "";
-      const tempCanvas = document.createElement("canvas");
-      const cipher = await buildNumericEncryptedPayload(selectedCard);
-      await renderQrCanvas(cipher, getStudentFullName(selectedCard), tempCanvas);
-      const card = document.createElement("div");
-      card.className = "print-card";
-      const img = document.createElement("img");
-      img.src = tempCanvas.toDataURL("image/png");
-      card.appendChild(img);
-      sheet.appendChild(card);
-      window.print();
-    });
-
+    // تحميل جماعي PDF باسم رقم الـ PIN، كل صفحة تحتوي على بطاقة PVC مع QR واسم ولقب التلميذ
     $("batchDownloadBtn").addEventListener("click", async () => {
       if (!filteredCards.length) return;
       const { jsPDF } = window.jspdf || {};
@@ -693,20 +721,21 @@
       const btn = $("batchDownloadBtn");
       btn.disabled = true;
       const tempCanvas = document.createElement("canvas");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [42, 49] });
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
 
       try {
         for (let i = 0; i < filteredCards.length; i++) {
           const item = filteredCards[i];
-          $("batchProgress").textContent = `${i + 1} / ${filteredCards.length}`;
-          if (i > 0) pdf.addPage([42, 49], "portrait");
+          $("batchProgress").textContent = `جارٍ تجهيز: ${i + 1} / ${filteredCards.length}`;
+          if (i > 0) pdf.addPage([PVC_W_MM, PVC_H_MM], "portrait");
           const cipher = await buildNumericEncryptedPayload(item);
           await renderQrCanvas(cipher, getStudentFullName(item), tempCanvas);
-          pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", 1, 1, 40, 47);
+          pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, PVC_W_MM, PVC_H_MM);
         }
         const pinLabel = cleanDigits(studentPinInput.value) || cleanDigits(filteredCards[0]?.teacherPin || "") || "ALL";
         triggerBlobDownload(pdf.output("blob"), `PIN_${pinLabel}.pdf`);
-        showToast(`تم حفظ PDF باسم PIN_${pinLabel}`);
+        $("batchProgress").textContent = "";
+        showToast(`تم حفظ الملف PIN_${pinLabel}.pdf`);
       } catch (err) {
         dashMsg.textContent = err.message;
       } finally {
