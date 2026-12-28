@@ -248,7 +248,7 @@
       </div>
     </div>
 
-    <!-- لوحة عرض QR المشفر (بدون نص مشفر وبدون PNG أو نسخ) -->
+    <!-- لوحة عرض QR المشفر -->
     <div class="qr-panel" id="qrPanel">
       <div class="qr-center-wrap">
         <div class="qr-frame">
@@ -283,7 +283,7 @@
         <h2>جميع الحسابات المسجلة (<span id="modalAllCount">0</span>)</h2>
         <button id="closeAllAccountsModalBtn" class="secondary" type="button">إغلاق</button>
       </div>
-      <input id="modalFilterInput" type="text" placeholder="تصفية بالاسم أو المدرسة أو PIN..." />
+      <input id="modalFilterInput" type="text" placeholder="تصفية بالاسم أو المدرسة أو PIN أو المستوى..." />
       <div id="allAccountsModalList"></div>
     </div>
   </div>
@@ -312,7 +312,7 @@
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs
+      getFirestore, collection, getDocs, doc, setDoc
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -331,6 +331,7 @@
     const PVC_W_MM = 54;
     const PVC_H_MM = 85.6;
     const STORAGE_KEY_SCANS = "wadiaa_qr_scan_registry_v1";
+    const SCANNED_QR_REGISTRY = "scanned_qr_registry";
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
@@ -392,7 +393,6 @@
     let isLoadingAccounts = false;
     let detailsTargetAccount = null;
 
-    // سجل محلي ثابت لكل حساب: { codes: string[], scannedCodes: string[] }
     function loadScanRegistry() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY_SCANS);
@@ -409,6 +409,16 @@
     }
 
     let scanRegistry = loadScanRegistry();
+
+    function hashQrKey(rawQrValue) {
+      const s = String(rawQrValue || "").trim();
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return "qr_" + (h >>> 0).toString(16);
+    }
 
     function getAccountStats(acc) {
       const entry = scanRegistry[acc.uid] || { codes: [], scannedCodes: [] };
@@ -430,15 +440,44 @@
       saveScanRegistry(scanRegistry);
     }
 
-    // تُستدعى عند مسح كود QR: تحسب الكود مرة واحدة فقط مهما تكرر مسحه
+    async function syncScanRegistryFromFirestore() {
+      if (!auth.currentUser) return;
+      try {
+        const snap = await getDocs(collection(db, SCANNED_QR_REGISTRY));
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          const uid = String(data.uid || "").trim();
+          const qrKey = String(data.qrKey || "").trim();
+          if (!uid || !qrKey) return;
+          const entry = scanRegistry[uid] || { codes: [], scannedCodes: [] };
+          if (!entry.scannedCodes.includes(qrKey)) entry.scannedCodes.push(qrKey);
+          scanRegistry[uid] = entry;
+        });
+        saveScanRegistry(scanRegistry);
+      } catch (_) {}
+    }
+
     function recordQrScan(uid, cipher) {
+      const qrKey = hashQrKey(cipher);
       const entry = scanRegistry[uid] || { codes: [], scannedCodes: [] };
-      const wasAlreadyScanned = entry.scannedCodes.includes(cipher);
+      const wasAlreadyScanned = entry.scannedCodes.includes(qrKey) || entry.scannedCodes.includes(cipher);
       if (!wasAlreadyScanned) {
-        entry.scannedCodes.push(cipher);
+        entry.scannedCodes.push(qrKey);
         if (!entry.codes.includes(cipher)) entry.codes.push(cipher);
         scanRegistry[uid] = entry;
         saveScanRegistry(scanRegistry);
+
+        if (auth.currentUser) {
+          const acc = allAccounts.find((a) => a.uid === uid);
+          setDoc(doc(db, SCANNED_QR_REGISTRY, `${uid}__${qrKey}`), {
+            uid,
+            qrKey,
+            schoolNum: cleanDigits(acc?.schoolNum || ""),
+            pin: normalizePin(acc?.teacherPin || ""),
+            studentNum: normalizeStudentNo(acc?.studentNum || ""),
+            firstScannedAt: Date.now()
+          }, { merge: true }).catch(() => {});
+        }
       }
       renderAll();
       renderAllAccountsModal();
@@ -524,6 +563,8 @@
         uid: d.uid ?? d.userId ?? docId,
         name: fullName.trim(),
         email: normalizeEmail(d.guardianEmail || d.email || ""),
+        section: String(d.section || d.gradeLevel || d.level || ""),
+        appRole: String(d.appRole || d.role || ""),
         createdAt: d.createdAt ?? d.created_at ?? null,
         schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.schoolName ?? d.school ?? ""),
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
@@ -539,7 +580,6 @@
       return parts.length ? parts.join(" • ") : "—";
     }
 
-    // ===== التشفير الرقمي AES-GCM + PBKDF2 (ثابت دون تغيير) =====
     function bytesToDigits(bytes) {
       let out = NUMERIC_HEADER;
       for (let i = 0; i < bytes.length; i++) out += String(bytes[i]).padStart(3, "0");
@@ -656,7 +696,8 @@
     function updateQrMetaInfo() {
       if (!selectedAccount) return;
       const stats = getAccountStats(selectedAccount);
-      const currentScanned = stats.scannedCodes.includes(currentCipher);
+      const qrKey = hashQrKey(currentCipher);
+      const currentScanned = stats.scannedCodes.includes(qrKey) || stats.scannedCodes.includes(currentCipher);
       els.qrMetaInfo.innerHTML = `
         <span class="code-tag">${escapeHtml(selectedAccount.name)}</span>
         <span class="qr-tag">أكواد مولّدة: ${stats.generatedCount}</span>
@@ -725,8 +766,9 @@
       if (!auth.currentUser || isLoadingAccounts) return;
       isLoadingAccounts = true;
       try {
+        await syncScanRegistryFromFirestore();
         const merged = new Map();
-        const cols = ["profiles", "students", "parent_cards"];
+        const cols = ["users", "school_teachers", "profiles", "students", "parent_cards"];
         const snaps = await Promise.all(cols.map((c) => getDocs(collection(db, c)).catch(() => null)));
 
         snaps.forEach((snap, idx) => {
@@ -741,6 +783,8 @@
               ...acc,
               ...prev,
               name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
+              section: prev?.section || acc.section,
+              appRole: prev?.appRole || acc.appRole,
               schoolNum: prev?.schoolNum || acc.schoolNum,
               teacherPin: prev?.teacherPin || acc.teacherPin,
               studentNum: prev?.studentNum || acc.studentNum,
@@ -798,6 +842,7 @@
       els.detailsGrid.innerHTML = `
         <div class="detail-item"><span>رقم المدرسة</span><strong>${escapeHtml(acc.schoolNum || "—")}</strong></div>
         <div class="detail-item"><span>رقم PIN</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
+        <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
         <div class="detail-item"><span>رقم التلميذ / الحساب</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
         <div class="detail-item"><span>تاريخ الإنشاء</span><strong>${escapeHtml(formatDateOnly(acc.createdAt))}</strong></div>
         <div class="detail-item"><span>عدد الأكواد المولّدة</span><strong>${stats.generatedCount}</strong></div>
@@ -834,6 +879,7 @@
             <div class="account-top">
               <strong>${escapeHtml(acc.name)}</strong>
               <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
+              ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
               <span class="qr-tag">مولّد: ${stats.generatedCount}</span>
               <span class="scan-tag">ممسوح: ${stats.scannedUniqueCount}</span>
               <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
@@ -850,7 +896,7 @@
       const q = norm(els.modalFilterInput.value);
       const list = allAccounts.filter((acc) => {
         if (!q) return true;
-        return [acc.name, acc.schoolNum, acc.teacherPin, acc.studentNum].some((v) => norm(v).includes(q));
+        return [acc.name, acc.schoolNum, acc.teacherPin, acc.studentNum, acc.section].some((v) => norm(v).includes(q));
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
@@ -864,6 +910,7 @@
             <div class="account-top">
               <strong>${escapeHtml(acc.name)}</strong>
               <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
+              ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
               <span class="qr-tag">مولّد: ${stats.generatedCount}</span>
               <span class="scan-tag">ممسوح: ${stats.scannedUniqueCount}</span>
               <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
