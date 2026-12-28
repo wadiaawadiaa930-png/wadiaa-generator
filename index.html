@@ -282,7 +282,7 @@
   <div class="modal-backdrop" id="allAccountsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>جميع ملفات التلاميذ (<span id="modalAllCount">0</span>)</h2>
+        <h2>ملفات التلاميذ الخاصة بحسابك (<span id="modalAllCount">0</span>)</h2>
         <button id="closeAllAccountsModalBtn" class="secondary" type="button">إغلاق</button>
       </div>
       <input id="modalFilterInput" type="text" placeholder="تصفية بالاسم أو المدرسة أو PIN أو المستوى..." />
@@ -315,7 +315,7 @@
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs, doc, setDoc
+      getFirestore, collection, getDocs, query, where, doc, setDoc
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -336,6 +336,7 @@
     const STORAGE_KEY_SCANS = "wadiaa_qr_scan_registry_v1";
     const SCANNED_QR_REGISTRY = "scanned_qr_registry";
     const STUDENTS_COLLECTION = "students";
+    const ALLOWED_APP_SOURCES = new Set(["", "wadiaa_files", "wadiaa-files", "wadiaa", "files"]);
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
@@ -478,6 +479,7 @@
           const acc = allAccounts.find((a) => a.uid === uid);
           setDoc(doc(db, SCANNED_QR_REGISTRY, `${uid}__${qrKey}`), {
             uid,
+            ownerUid: auth.currentUser.uid,
             qrKey,
             schoolNum: cleanDigits(acc?.schoolNum || ""),
             pin: normalizePin(acc?.teacherPin || ""),
@@ -564,6 +566,31 @@
       const role = norm(d.appRole || d.role || d.accountType || d.type || "");
       if (!role) return true;
       return ["student", "pupil", "تلميذ", "تلميذة"].includes(role);
+    }
+
+    function isOwnedByCurrentUser(d = {}, user) {
+      if (!user) return false;
+      const appSource = norm(d.appSource || d.sourceApp || d.platform || "");
+      if (appSource && !ALLOWED_APP_SOURCES.has(appSource)) return false;
+
+      const ownerCandidates = [
+        d.ownerUid, d.ownerId, d.userId, d.createdBy, d.creatorUid, d.teacherUid, d.accountUid
+      ].map((v) => String(v || "").trim()).filter(Boolean);
+
+      if (ownerCandidates.length > 0) {
+        return ownerCandidates.includes(user.uid);
+      }
+
+      const emailCandidates = [
+        d.ownerEmail, d.createdByEmail, d.accountEmail, d.guardianEmail, d.email
+      ].map(normalizeEmail).filter(Boolean);
+
+      const currentEmail = normalizeEmail(user.email || "");
+      if (currentEmail && emailCandidates.length > 0) {
+        return emailCandidates.includes(currentEmail);
+      }
+
+      return false;
     }
 
     function extractAccount(colName, docId, d = {}) {
@@ -813,26 +840,43 @@
     }
 
     async function loadAllAccounts(notify = false) {
-      if (!auth.currentUser || isLoadingAccounts) return;
+      const user = auth.currentUser;
+      if (!user || isLoadingAccounts) return;
       isLoadingAccounts = true;
       try {
         await syncScanRegistryFromFirestore();
-        const snap = await getDocs(collection(db, STUDENTS_COLLECTION));
+        const colRef = collection(db, STUDENTS_COLLECTION);
+        const ownerFields = ["ownerUid", "userId", "createdBy", "uid"];
         const studentsMap = new Map();
+        let querySucceeded = false;
 
-        snap.forEach((d) => {
-          const data = d.data() || {};
-          if (!isStudentRecord(data)) return;
-          const uid = data.uid || data.userId || data.ownerId || d.id;
-          const acc = extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid });
-          studentsMap.set(uid, acc);
-        });
+        for (const field of ownerFields) {
+          try {
+            const snap = await getDocs(query(colRef, where(field, "==", user.uid)));
+            querySucceeded = true;
+            snap.forEach((d) => {
+              const data = d.data() || {};
+              if (!isStudentRecord(data) || !isOwnedByCurrentUser(data, user)) return;
+              const docKey = d.id;
+              studentsMap.set(docKey, extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid: data.uid || d.id }));
+            });
+          } catch (_) {}
+        }
+
+        if (!querySucceeded && studentsMap.size === 0) {
+          const snap = await getDocs(colRef);
+          snap.forEach((d) => {
+            const data = d.data() || {};
+            if (!isStudentRecord(data) || !isOwnedByCurrentUser(data, user)) return;
+            studentsMap.set(d.id, extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid: data.uid || d.id }));
+          });
+        }
 
         allAccounts = Array.from(studentsMap.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
         els.totalAccountsCount.textContent = String(allAccounts.length);
         renderAll();
         renderAllAccountsModal();
-        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
+        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ خاص بحسابك`);
       } catch (err) {
         showToast(`تعذر الجلب: ${err.message}`);
       } finally {
@@ -905,7 +949,7 @@
       els.batchPngBtn.style.display = showBatch ? "inline-block" : "none";
 
       if (!currentFiltered.length) {
-        els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة.</div></div>`;
+        els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة ضمن ملفات حسابك.</div></div>`;
         return;
       }
 
@@ -938,7 +982,7 @@
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
-        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مسجلة.</div></div>`;
+        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مرتبطة بحسابك.</div></div>`;
         return;
       }
       els.allAccountsModalList.innerHTML = list.map((acc) => {
