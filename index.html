@@ -130,10 +130,6 @@
       background: rgba(22, 163, 74, 0.18); border: 1px solid rgba(74, 222, 128, 0.35);
       color: #4ade80; padding: 2px 9px; border-radius: 8px; font-size: 12px; font-weight: 700;
     }
-    .scan-tag {
-      background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35);
-      color: #7dd3fc; padding: 2px 9px; border-radius: 8px; font-size: 12px; font-weight: 700;
-    }
     .date-chip {
       font-size: 12px; color: #cbd5e1; background: var(--card);
       border: 1px solid var(--line); padding: 2px 8px; border-radius: 8px;
@@ -221,7 +217,7 @@
 
     <div class="box">
       <button id="toggleAccountsBox" class="box-toggle" type="button">
-        <span>تصفية ملفات التلاميذ وتوليد QR المشفر</span>
+        <span>تصفية ملفات التلاميذ وتوليد QR المشفر الثابت</span>
         <span>▾</span>
       </button>
       <div class="box-body open" id="accountsBoxBody">
@@ -241,7 +237,7 @@
         </div>
 
         <div class="bulk-actions">
-          <button id="generateSelectedQrBtn" class="ok" type="button">توليد QR للمطابق</button>
+          <button id="generateSelectedQrBtn" class="ok" type="button">توليد QR الثابت للمطابق</button>
           <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF)</button>
           <button id="batchPngBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PNG)</button>
           <span id="batchProgress" class="progress-text"></span>
@@ -259,7 +255,6 @@
         <div class="bulk-actions">
           <button id="downloadSinglePdfBtn" class="ok" type="button">حفظ PDF</button>
           <button id="downloadSinglePngBtn" type="button">حفظ PNG</button>
-          <button id="simulateScanBtn" class="secondary" type="button">تسجيل مسح الكود الحالي</button>
           <button id="closeQrBtn" class="secondary" type="button">إخفاء</button>
         </div>
       </div>
@@ -270,7 +265,7 @@
         <div class="list-meta">
           <span id="listTitle">عدد التلاميذ</span>
           <span class="scope-chip" id="listScopeBadge">0</span>
-          <span class="scope-chip qr">AES-GCM QR</span>
+          <span class="scope-chip qr">QR ثابت واحد</span>
         </div>
         <button id="clearFiltersBtn" class="secondary" type="button">مسح الفلاتر</button>
       </div>
@@ -290,7 +285,7 @@
     </div>
   </div>
 
-  <!-- نافذة تفاصيل التلميذ وعداد المسح -->
+  <!-- نافذة تفاصيل التلميذ -->
   <div class="modal-backdrop" id="accountDetailsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
@@ -299,8 +294,8 @@
       </div>
       <div class="detail-grid" id="detailsGrid"></div>
       <div class="bulk-actions">
-        <button id="detailsGenerateQrBtn" class="ok" type="button">توليد كود QR جديد (PDF)</button>
-        <button id="detailsGeneratePngBtn" type="button">توليد كود QR جديد (PNG)</button>
+        <button id="detailsGenerateQrBtn" class="ok" type="button">تحميل كود QR الثابت (PDF)</button>
+        <button id="detailsGeneratePngBtn" type="button">تحميل كود QR الثابت (PNG)</button>
       </div>
     </div>
   </div>
@@ -315,7 +310,7 @@
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs, doc, setDoc
+      getFirestore, collection, getDocs
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
@@ -334,8 +329,6 @@
     const NUMERIC_HEADER = "9";
     const PVC_W_MM = 54;
     const PVC_H_MM = 85.6;
-    const STORAGE_KEY_SCANS = "wadiaa_qr_scan_registry_v1";
-    const SCANNED_QR_REGISTRY = "scanned_qr_registry";
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
@@ -374,7 +367,6 @@
       qrMetaInfo: document.getElementById("qrMetaInfo"),
       downloadSinglePdfBtn: document.getElementById("downloadSinglePdfBtn"),
       downloadSinglePngBtn: document.getElementById("downloadSinglePngBtn"),
-      simulateScanBtn: document.getElementById("simulateScanBtn"),
       closeQrBtn: document.getElementById("closeQrBtn"),
       listWrap: document.getElementById("listWrap"),
       clearFiltersBtn: document.getElementById("clearFiltersBtn"),
@@ -401,106 +393,6 @@
     let currentCipher = "";
     let isLoadingAccounts = false;
     let detailsTargetAccount = null;
-
-    function loadScanRegistry() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY_SCANS);
-        return raw ? JSON.parse(raw) : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function saveScanRegistry(reg) {
-      try {
-        localStorage.setItem(STORAGE_KEY_SCANS, JSON.stringify(reg));
-      } catch {}
-    }
-
-    let scanRegistry = loadScanRegistry();
-
-    function hashQrKey(rawQrValue) {
-      const s = String(rawQrValue || "").trim();
-      let h = 2166136261;
-      for (let i = 0; i < s.length; i++) {
-        h ^= s.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-      }
-      return "qr_" + (h >>> 0).toString(16);
-    }
-
-    function getAccountStats(acc) {
-      const entry = scanRegistry[acc.uid] || { codes: [], scannedCodes: [] };
-      const uniqueCodes = Array.from(new Set(entry.codes || []));
-      const uniqueScanned = Array.from(new Set(entry.scannedCodes || []));
-      return {
-        generatedCount: uniqueCodes.length,
-        scannedUniqueCount: uniqueScanned.length,
-        codes: uniqueCodes,
-        scannedCodes: uniqueScanned
-      };
-    }
-
-    function registerGeneratedCode(acc, cipher) {
-      const uid = acc.uid;
-      const entry = scanRegistry[uid] || { codes: [], scannedCodes: [] };
-      if (!entry.codes.includes(cipher)) entry.codes.push(cipher);
-      scanRegistry[uid] = entry;
-      saveScanRegistry(scanRegistry);
-    }
-
-    async function syncScanRegistryFromFirestore() {
-      if (!auth.currentUser) return;
-      try {
-        const snap = await getDocs(collection(db, SCANNED_QR_REGISTRY));
-        snap.forEach((d) => {
-          const data = d.data() || {};
-          const uid = String(data.uid || "").trim();
-          const qrKey = String(data.qrKey || "").trim();
-          if (!uid || !qrKey) return;
-          const entry = scanRegistry[uid] || { codes: [], scannedCodes: [] };
-          if (!entry.scannedCodes.includes(qrKey)) entry.scannedCodes.push(qrKey);
-          scanRegistry[uid] = entry;
-        });
-        saveScanRegistry(scanRegistry);
-      } catch (_) {}
-    }
-
-    function recordQrScan(uid, cipher) {
-      const qrKey = hashQrKey(cipher);
-      const entry = scanRegistry[uid] || { codes: [], scannedCodes: [] };
-      const wasAlreadyScanned = entry.scannedCodes.includes(qrKey) || entry.scannedCodes.includes(cipher);
-      if (!wasAlreadyScanned) {
-        entry.scannedCodes.push(qrKey);
-        if (!entry.codes.includes(cipher)) entry.codes.push(cipher);
-        scanRegistry[uid] = entry;
-        saveScanRegistry(scanRegistry);
-
-        if (auth.currentUser) {
-          const acc = allAccounts.find((a) => a.uid === uid);
-          setDoc(doc(db, SCANNED_QR_REGISTRY, `${uid}__${qrKey}`), {
-            uid,
-            qrKey,
-            schoolNum: cleanDigits(acc?.schoolNum || ""),
-            pin: normalizePin(acc?.teacherPin || ""),
-            studentNum: normalizeStudentNo(acc?.studentNum || ""),
-            firstScannedAt: Date.now()
-          }, { merge: true }).catch(() => {});
-        }
-      }
-      renderAll();
-      renderAllAccountsModal();
-      updateQrMetaInfo();
-      return !wasAlreadyScanned;
-    }
-
-    window.WadiaaQrScanBridge = {
-      recordScan: recordQrScan,
-      getStats: (uid) => {
-        const acc = allAccounts.find((a) => a.uid === uid);
-        return acc ? getAccountStats(acc) : { generatedCount: 0, scannedUniqueCount: 0 };
-      }
-    };
 
     const norm = (v) => String(v ?? "").trim().toLowerCase();
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
@@ -601,7 +493,8 @@
       return out;
     }
 
-    async function deriveAesKey(schoolNum, keyScope) {
+    // مفتاح ثابت مشتق من الباسفريز + السولت (لا يتغير حتى لو تغيرت الإعدادات)
+    async function deriveStableAesKey(schoolNum, keyScope) {
       const enc = new TextEncoder();
       const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(keyScope || "admin")}`;
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
@@ -611,22 +504,32 @@
       );
     }
 
+    // ناقل حركة ثابت (Deterministic IV) مشتق بـ SHA-256 من بيانات التلميذ الثابتة
+    // يضمن خروج نفس كود QR دائماً عند كل عملية توليد
+    async function deriveDeterministicIv(seedText) {
+      const enc = new TextEncoder();
+      const hashBuf = await crypto.subtle.digest("SHA-256", enc.encode(`WADIAA_IV_V1|${seedText}`));
+      return new Uint8Array(hashBuf).slice(0, 12);
+    }
+
     async function buildNumericEncryptedPayload(acc) {
       const school = cleanDigits(acc.schoolNum);
       const pin = normalizePin(acc.teacherPin);
       const stNum = normalizeStudentNo(acc.studentNum);
+      const stableId = String(acc.id || acc.uid || "").trim();
       const keyScope = `${school}:${pin}:${stNum}`;
 
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveAesKey(school, keyScope);
+      const iv = await deriveDeterministicIv(`${stableId}|${school}|${pin}|${stNum}`);
+      const key = await deriveStableAesKey(school, keyScope);
       const record = {
         s: school,
         p: pin,
         n: stNum,
         t: acc.name,
         e: acc.email,
+        g: acc.section || "",
         r: "student",
-        i: acc.id || acc.uid || ""
+        i: stableId
       };
       const plainBytes = new TextEncoder().encode(JSON.stringify(record));
       const cipherBuf = await crypto.subtle.encrypt(
@@ -710,25 +613,18 @@
 
     function updateQrMetaInfo() {
       if (!selectedAccount) return;
-      const stats = getAccountStats(selectedAccount);
-      const qrKey = hashQrKey(currentCipher);
-      const currentScanned = stats.scannedCodes.includes(qrKey) || stats.scannedCodes.includes(currentCipher);
       els.qrMetaInfo.innerHTML = `
         <span class="code-tag">${escapeHtml(selectedAccount.name)}</span>
-        <span class="qr-tag">أكواد مولّدة: ${stats.generatedCount}</span>
-        <span class="scan-tag">ممسوح (فريد): ${stats.scannedUniqueCount}</span>
-        <span class="date-chip">${currentScanned ? "الكود الحالي ممسوح مسبقاً" : "الكود الحالي بانتظار المسح الأول"}</span>
+        <span class="qr-tag">QR ثابت واحد</span>
+        <span class="date-chip">${escapeHtml(getSchoolPinLabel(selectedAccount))}</span>
       `;
     }
 
     async function showQrForAccount(acc) {
       selectedAccount = acc;
       currentCipher = await buildNumericEncryptedPayload(acc);
-      registerGeneratedCode(acc, currentCipher);
       await renderQrCanvas(currentCipher, acc.name, els.qrCanvas);
       updateQrMetaInfo();
-      renderAll();
-      renderAllAccountsModal();
       els.qrPanel.classList.add("visible");
       els.qrPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
@@ -770,15 +666,11 @@
         const cipher = (accountsList.length === 1 && selectedAccount?.uid === item.uid && currentCipher)
           ? currentCipher
           : await buildNumericEncryptedPayload(item);
-        registerGeneratedCode(item, cipher);
 
         await renderQrCanvas(cipher, item.name, tempCanvas);
         pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", x, y, side, side);
       }
 
-      renderAll();
-      renderAllAccountsModal();
-      updateQrMetaInfo();
       triggerBlobDownload(pdf.output("blob"), `Wadiaa_QR_${fileNameLabel}.pdf`);
       showToast("تم حفظ ملف PDF بنجاح");
     }
@@ -793,7 +685,6 @@
         const cipher = (accountsList.length === 1 && selectedAccount?.uid === item.uid && currentCipher)
           ? currentCipher
           : await buildNumericEncryptedPayload(item);
-        registerGeneratedCode(item, cipher);
 
         await renderQrCanvas(cipher, item.name, tempCanvas);
         const blob = await canvasToPngBlob(tempCanvas);
@@ -808,9 +699,6 @@
         }
       }
 
-      renderAll();
-      renderAllAccountsModal();
-      updateQrMetaInfo();
       showToast(accountsList.length === 1 ? "تم حفظ صورة PNG بنجاح" : `تم تحميل ${accountsList.length} صور PNG`);
     }
 
@@ -818,10 +706,8 @@
       if (!auth.currentUser || isLoadingAccounts) return;
       isLoadingAccounts = true;
       try {
-        await syncScanRegistryFromFirestore();
         const merged = new Map();
 
-        // 1) الجلب من دالة السحابة المعتمدة في وديعة للحسابات
         try {
           const res = await manageWadiaaAccountsCallable({ action: "list_accounts" });
           const remoteList = Array.isArray(res?.data?.accounts) ? res.data.accounts : [];
@@ -834,7 +720,6 @@
           });
         } catch (_) {}
 
-        // 2) دمج مجموعات التلاميذ والبطاقات/الملفات المرتبطة بها
         const studentCols = ["students", "profiles", "parent_cards"];
         const snaps = await Promise.all(studentCols.map((c) => getDocs(collection(db, c)).catch(() => null)));
 
@@ -904,16 +789,14 @@
 
     function openAccountDetails(acc) {
       detailsTargetAccount = acc;
-      const stats = getAccountStats(acc);
       els.detailsAccountName.textContent = acc.name;
       els.detailsGrid.innerHTML = `
         <div class="detail-item"><span>رقم المدرسة</span><strong>${escapeHtml(acc.schoolNum || "—")}</strong></div>
         <div class="detail-item"><span>رقم PIN</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
         <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
         <div class="detail-item"><span>رقم التلميذ</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
+        <div class="detail-item"><span>بريد ولي الأمر</span><strong>${escapeHtml(acc.email || "—")}</strong></div>
         <div class="detail-item"><span>تاريخ الإنشاء</span><strong>${escapeHtml(formatDateOnly(acc.createdAt))}</strong></div>
-        <div class="detail-item"><span>عدد الأكواد المولّدة</span><strong>${stats.generatedCount}</strong></div>
-        <div class="detail-item"><span>عداد المسح (أكواد فريدة)</span><strong>${stats.scannedUniqueCount}</strong></div>
       `;
       els.accountDetailsModal.classList.add("open");
     }
@@ -942,25 +825,20 @@
         return;
       }
 
-      els.accountsList.innerHTML = currentFiltered.map((acc) => {
-        const stats = getAccountStats(acc);
-        return `
-          <div class="account-card" data-details-key="${escapeHtml(acc.key)}">
-            <div class="account-top">
-              <strong>${escapeHtml(acc.name)}</strong>
-              <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
-              ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
-              <span class="qr-tag">مولّد: ${stats.generatedCount}</span>
-              <span class="scan-tag">ممسوح: ${stats.scannedUniqueCount}</span>
-              <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
-            </div>
-            <div class="actions">
-              <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PDF)</button>
-              <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PNG)</button>
-            </div>
+      els.accountsList.innerHTML = currentFiltered.map((acc) => `
+        <div class="account-card" data-details-key="${escapeHtml(acc.key)}">
+          <div class="account-top">
+            <strong>${escapeHtml(acc.name)}</strong>
+            <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
+            ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
+            <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
-        `;
-      }).join("");
+          <div class="actions">
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PDF)</button>
+            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PNG)</button>
+          </div>
+        </div>
+      `).join("");
     }
 
     function renderAllAccountsModal() {
@@ -974,25 +852,20 @@
         els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مسجلة.</div></div>`;
         return;
       }
-      els.allAccountsModalList.innerHTML = list.map((acc) => {
-        const stats = getAccountStats(acc);
-        return `
-          <div class="account-card" data-details-key="${escapeHtml(acc.key)}">
-            <div class="account-top">
-              <strong>${escapeHtml(acc.name)}</strong>
-              <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
-              ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
-              <span class="qr-tag">مولّد: ${stats.generatedCount}</span>
-              <span class="scan-tag">ممسوح: ${stats.scannedUniqueCount}</span>
-              <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
-            </div>
-            <div class="actions">
-              <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PDF)</button>
-              <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PNG)</button>
-            </div>
+      els.allAccountsModalList.innerHTML = list.map((acc) => `
+        <div class="account-card" data-details-key="${escapeHtml(acc.key)}">
+          <div class="account-top">
+            <strong>${escapeHtml(acc.name)}</strong>
+            <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
+            ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
+            <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
-        `;
-      }).join("");
+          <div class="actions">
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PDF)</button>
+            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PNG)</button>
+          </div>
+        </div>
+      `).join("");
     }
 
     async function handleListClick(e) {
@@ -1026,7 +899,7 @@
       const targets = currentFiltered.length ? currentFiltered : allAccounts;
       if (!targets.length) return showToast("لا توجد ملفات تلاميذ لتوليد QR لها");
       await showQrForAccount(targets[0]);
-      showToast(`تم توليد QR المشفر لـ ${targets[0].name}`);
+      showToast(`تم عرض QR الثابت لـ ${targets[0].name}`);
     });
 
     els.downloadSinglePdfBtn.addEventListener("click", async () => {
@@ -1049,17 +922,6 @@
         els.batchProgress.textContent = "";
         els.downloadSinglePngBtn.disabled = false;
       }
-    });
-
-    els.simulateScanBtn.addEventListener("click", () => {
-      if (!selectedAccount || !currentCipher) return;
-      const added = recordQrScan(selectedAccount.uid, currentCipher);
-      const stats = getAccountStats(selectedAccount);
-      showToast(
-        added
-          ? `تم تسجيل المسح الأول — العداد الآن: ${stats.scannedUniqueCount}`
-          : `هذا الكود ممسوح مسبقاً — العداد ثابت: ${stats.scannedUniqueCount}`
-      );
     });
 
     els.closeQrBtn.addEventListener("click", () => els.qrPanel.classList.remove("visible"));
