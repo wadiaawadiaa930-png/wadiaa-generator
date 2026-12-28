@@ -245,7 +245,6 @@
       </div>
     </div>
 
-    <!-- لوحة عرض QR المشفر -->
     <div class="qr-panel" id="qrPanel">
       <div class="qr-center-wrap">
         <div class="qr-frame">
@@ -265,7 +264,7 @@
         <div class="list-meta">
           <span id="listTitle">عدد التلاميذ</span>
           <span class="scope-chip" id="listScopeBadge">0</span>
-          <span class="scope-chip qr">QR ثابت واحد</span>
+          <span class="scope-chip qr">QR سريع للماسح</span>
         </div>
         <button id="clearFiltersBtn" class="secondary" type="button">مسح الفلاتر</button>
       </div>
@@ -273,7 +272,6 @@
     </div>
   </div>
 
-  <!-- نافذة جميع ملفات التلاميذ المسجلة -->
   <div class="modal-backdrop" id="allAccountsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
@@ -285,7 +283,6 @@
     </div>
   </div>
 
-  <!-- نافذة تفاصيل التلميذ -->
   <div class="modal-backdrop" id="accountDetailsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
@@ -493,7 +490,6 @@
       return out;
     }
 
-    // مفتاح ثابت مشتق من الباسفريز + السولت (لا يتغير حتى لو تغيرت الإعدادات)
     async function deriveStableAesKey(schoolNum, keyScope) {
       const enc = new TextEncoder();
       const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(keyScope || "admin")}`;
@@ -504,8 +500,6 @@
       );
     }
 
-    // ناقل حركة ثابت (Deterministic IV) مشتق بـ SHA-256 من بيانات التلميذ الثابتة
-    // يضمن خروج نفس كود QR دائماً عند كل عملية توليد
     async function deriveDeterministicIv(seedText) {
       const enc = new TextEncoder();
       const hashBuf = await crypto.subtle.digest("SHA-256", enc.encode(`WADIAA_IV_V1|${seedText}`));
@@ -529,7 +523,8 @@
         e: acc.email,
         g: acc.section || "",
         r: "student",
-        i: stableId
+        i: stableId,
+        c: acc.colName || "students"
       };
       const plainBytes = new TextEncoder().encode(JSON.stringify(record));
       const cipherBuf = await crypto.subtle.encrypt(
@@ -562,8 +557,8 @@
         srcContainer.innerHTML = "";
         new QRCode(srcContainer, {
           text: numericCipher,
-          width: 480,
-          height: 480,
+          width: 560,
+          height: 560,
           colorDark: "#000000",
           colorLight: "#ffffff",
           correctLevel: QRCode.CorrectLevel.H
@@ -586,25 +581,28 @@
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, size, size);
 
-            const qrSize = 310;
+            const qrSize = 376;
             const qrX = (size - qrSize) / 2;
-            const qrY = (size - qrSize) / 2 - 18;
+            const qrY = 34;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
+
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
             const maxTextW = size - 64;
-            const fontSize = fitFontSize(ctx, fullName, maxTextW, 32, 18);
+            const fontSize = fitFontSize(ctx, fullName, maxTextW, 34, 20);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
             ctx.textBaseline = "top";
             ctx.fillStyle = "#000000";
             ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, size / 2, qrY + qrSize + 24, maxTextW);
+            ctx.fillText(fullName, size / 2, qrY + qrSize + 38, maxTextW);
 
             ctx.restore();
             return resolve(canvas);
           }
-          if (attempt < 16) setTimeout(() => tryDraw(attempt + 1), 35);
+          if (attempt < 24) setTimeout(() => tryDraw(attempt + 1), 35);
           else resolve(canvas);
         };
         tryDraw();
@@ -615,7 +613,7 @@
       if (!selectedAccount) return;
       els.qrMetaInfo.innerHTML = `
         <span class="code-tag">${escapeHtml(selectedAccount.name)}</span>
-        <span class="qr-tag">QR ثابت واحد</span>
+        <span class="qr-tag">QR سريع للماسح</span>
         <span class="date-chip">${escapeHtml(getSchoolPinLabel(selectedAccount))}</span>
       `;
     }
@@ -735,6 +733,7 @@
             merged.set(uid, {
               ...acc,
               ...prev,
+              colName: prev?.colName || acc.colName,
               name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
               section: prev?.section || acc.section,
               schoolNum: prev?.schoolNum || acc.schoolNum,
