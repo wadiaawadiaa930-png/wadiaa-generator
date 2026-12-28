@@ -91,7 +91,7 @@
     .qr-frame {
       background: #ffffff; border-radius: 16px; padding: 12px;
       border: 2px solid var(--line); display: flex; align-items: center; justify-content: center;
-      width: 360px; height: 360px; max-width: 92vw;
+      width: 380px; height: 380px; max-width: 92vw;
     }
     .qr-frame canvas { width: 100%; height: 100%; aspect-ratio: 1 / 1; display: block; border-radius: 10px; }
     .qr-meta {
@@ -248,7 +248,7 @@
     <div class="qr-panel" id="qrPanel">
       <div class="qr-center-wrap">
         <div class="qr-frame">
-          <canvas id="qrCanvas" width="600" height="600"></canvas>
+          <canvas id="qrCanvas" width="900" height="900"></canvas>
         </div>
         <div class="qr-meta" id="qrMetaInfo"></div>
         <div class="bulk-actions">
@@ -465,14 +465,14 @@
         key: `${colName}:${docId}`,
         colName,
         id: docId,
-        uid: d.uid ?? d.userId ?? docId,
+        uid: String(d.uid ?? d.userId ?? d.ownerId ?? docId),
         name: fullName.trim(),
         email: normalizeEmail(d.guardianEmail || d.email || ""),
         section: String(d.section || d.gradeLevel || d.level || ""),
         createdAt: d.createdAt ?? d.created_at ?? null,
         schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? ""),
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
-        studentNum: String(d.studentNum ?? d.studentNumber ?? d.student_id ?? d.number ?? "")
+        studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? "")
       };
     }
 
@@ -557,18 +557,17 @@
         srcContainer.innerHTML = "";
         new QRCode(srcContainer, {
           text: numericCipher,
-          width: 560,
-          height: 560,
+          width: 840,
+          height: 840,
           colorDark: "#000000",
           colorLight: "#ffffff",
-          correctLevel: QRCode.CorrectLevel.H
+          correctLevel: QRCode.CorrectLevel.M
         });
 
         const canvas = targetCanvas || els.qrCanvas;
-        const size = 600;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = size * dpr;
-        canvas.height = size * dpr;
+        const size = 900;
+        canvas.width = size;
+        canvas.height = size;
         const ctx = canvas.getContext("2d");
 
         const tryDraw = (attempt = 0) => {
@@ -577,32 +576,29 @@
           const ready = (srcCanvas && srcCanvas.width > 0) || (srcImg && srcImg.complete && srcImg.naturalWidth > 0);
           if (ready) {
             ctx.save();
-            ctx.scale(dpr, dpr);
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, size, size);
 
-            const qrSize = 376;
+            // مساحة كبيرة جداً للـ QR مع Quiet Zone واضحة لالتقاط سريع من الكاميرا والمعرض
+            const qrSize = 740;
             const qrX = (size - qrSize) / 2;
-            const qrY = 34;
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(qrX - 18, qrY - 18, qrSize + 36, qrSize + 36);
-
+            const qrY = 36;
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
 
             const maxTextW = size - 64;
-            const fontSize = fitFontSize(ctx, fullName, maxTextW, 34, 20);
+            const fontSize = fitFontSize(ctx, fullName, maxTextW, 44, 24);
             ctx.direction = "rtl";
             ctx.textAlign = "center";
-            ctx.textBaseline = "top";
+            ctx.textBaseline = "middle";
             ctx.fillStyle = "#000000";
             ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, size / 2, qrY + qrSize + 38, maxTextW);
+            ctx.fillText(fullName, size / 2, qrY + qrSize + 62, maxTextW);
 
             ctx.restore();
             return resolve(canvas);
           }
-          if (attempt < 24) setTimeout(() => tryDraw(attempt + 1), 35);
+          if (attempt < 30) setTimeout(() => tryDraw(attempt + 1), 35);
           else resolve(canvas);
         };
         tryDraw();
@@ -650,8 +646,9 @@
 
       const tempCanvas = document.createElement("canvas");
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
-      const side = Math.min(PVC_W_MM, PVC_H_MM);
-      const x = (PVC_W_MM - side) / 2;
+      const pad = 2;
+      const side = PVC_W_MM - pad * 2;
+      const x = pad;
       const y = (PVC_H_MM - side) / 2;
 
       for (let i = 0; i < accountsList.length; i++) {
@@ -711,7 +708,7 @@
           const remoteList = Array.isArray(res?.data?.accounts) ? res.data.accounts : [];
           remoteList.forEach((item) => {
             if (!isStudentRecord(item)) return;
-            const uid = item.uid || item.id;
+            const uid = String(item.uid || item.id || "");
             if (!uid) return;
             const acc = extractAccount(item.primaryCol || "students", uid, item);
             merged.set(uid, { ...merged.get(uid), ...acc });
@@ -727,12 +724,12 @@
           snap.forEach((d) => {
             const data = d.data() || {};
             if (!isStudentRecord(data)) return;
-            const uid = data.uid || data.userId || data.ownerId || d.id;
+            const uid = String(data.uid || data.userId || data.ownerId || d.id);
             const acc = extractAccount(colName, d.id, { ...data, uid });
             const prev = merged.get(uid);
             merged.set(uid, {
               ...acc,
-              ...prev,
+              ...(prev || {}),
               colName: prev?.colName || acc.colName,
               name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
               section: prev?.section || acc.section,
@@ -1059,6 +1056,8 @@
         els.currentUserEmail.textContent = "";
         allAccounts = [];
         els.totalAccountsCount.textContent = "0";
+        selectedAccount = null;
+        currentCipher = "";
         renderAll();
       }
     });
