@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>وديعة — مولد QR المشفر للحسابات</title>
+  <title>وديعة — مولد QR المشفر للتلاميذ</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -180,10 +180,10 @@
 <body>
   <div class="container">
     <div class="header">
-      <h1>وديعة — مولد QR المشفر</h1>
+      <h1>وديعة — مولد QR المشفر للتلاميذ</h1>
       <div class="top-right">
         <div class="total-pill">
-          <span>الحسابات</span>
+          <span>التلاميذ</span>
           <b id="totalAccountsCount">0</b>
         </div>
         <div class="total-pill qr">
@@ -199,7 +199,7 @@
         </form>
 
         <div class="gear-group" id="gearWrap" style="display:none;">
-          <button id="openAllAccountsModalBtn" class="secondary" type="button">⚙ كل الحسابات</button>
+          <button id="openAllAccountsModalBtn" class="secondary" type="button">⚙ كل التلاميذ</button>
           <div class="gear-wrap">
             <button id="gearBtn" class="secondary" type="button" aria-label="الإعدادات">⚙</button>
             <div class="gear-menu" id="gearMenu">
@@ -214,14 +214,14 @@
 
     <div class="search-name-box">
       <label>
-        البحث عن الحساب بالاسم واللقب
+        البحث عن التلميذ بالاسم واللقب
         <input id="nameSearchInput" type="text" placeholder="اكتب الاسم أو اللقب..." autocomplete="off" />
       </label>
     </div>
 
     <div class="box">
       <button id="toggleAccountsBox" class="box-toggle" type="button">
-        <span>تصفية الحسابات وتوليد QR المشفر</span>
+        <span>تصفية ملفات التلاميذ وتوليد QR المشفر</span>
         <span>▾</span>
       </button>
       <div class="box-body open" id="accountsBoxBody">
@@ -235,7 +235,7 @@
             <input id="pinInput" type="text" inputmode="numeric" placeholder="مثال: 4589" autocomplete="off" />
           </label>
           <label>
-            رقم التلميذ / الحساب
+            رقم التلميذ
             <input id="studentInput" type="text" inputmode="numeric" placeholder="مثال: 001" autocomplete="off" />
           </label>
         </div>
@@ -268,7 +268,7 @@
     <div class="list-wrap" id="listWrap">
       <div class="list-head">
         <div class="list-meta">
-          <span id="listTitle">عدد الحسابات</span>
+          <span id="listTitle">عدد التلاميذ</span>
           <span class="scope-chip" id="listScopeBadge">0</span>
           <span class="scope-chip qr">AES-GCM QR</span>
         </div>
@@ -278,11 +278,11 @@
     </div>
   </div>
 
-  <!-- نافذة جميع الحسابات المسجلة -->
+  <!-- نافذة جميع ملفات التلاميذ المسجلة -->
   <div class="modal-backdrop" id="allAccountsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>جميع الحسابات المسجلة (<span id="modalAllCount">0</span>)</h2>
+        <h2>جميع ملفات التلاميذ (<span id="modalAllCount">0</span>)</h2>
         <button id="closeAllAccountsModalBtn" class="secondary" type="button">إغلاق</button>
       </div>
       <input id="modalFilterInput" type="text" placeholder="تصفية بالاسم أو المدرسة أو PIN أو المستوى..." />
@@ -290,11 +290,11 @@
     </div>
   </div>
 
-  <!-- نافذة تفاصيل الحساب وعداد المسح -->
+  <!-- نافذة تفاصيل التلميذ وعداد المسح -->
   <div class="modal-backdrop" id="accountDetailsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="detailsAccountName">تفاصيل الحساب</h2>
+        <h2 id="detailsAccountName">تفاصيل التلميذ</h2>
         <button id="closeDetailsModalBtn" class="secondary" type="button">إغلاق</button>
       </div>
       <div class="detail-grid" id="detailsGrid"></div>
@@ -335,6 +335,7 @@
     const PVC_H_MM = 85.6;
     const STORAGE_KEY_SCANS = "wadiaa_qr_scan_registry_v1";
     const SCANNED_QR_REGISTRY = "scanned_qr_registry";
+    const STUDENTS_COLLECTION = "students";
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
@@ -511,7 +512,7 @@
     };
     const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
     const safeFileName = (name) =>
-      String(name || "account").trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_") || "account";
+      String(name || "student").trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_") || "student";
 
     function escapeHtml(str) {
       return String(str ?? "").replace(/[&<>"']/g, (m) => ({
@@ -559,6 +560,12 @@
       return d.toLocaleDateString("ar-DZ", { year: "numeric", month: "2-digit", day: "2-digit" });
     }
 
+    function isStudentRecord(d = {}) {
+      const role = norm(d.appRole || d.role || d.accountType || d.type || "");
+      if (!role) return true;
+      return ["student", "pupil", "تلميذ", "تلميذة"].includes(role);
+    }
+
     function extractAccount(colName, docId, d = {}) {
       const fullName = [d.fullName, d.name, d.studentName, [d.firstName, d.lastName].filter(Boolean).join(" ")]
         .find((v) => typeof v === "string" && v.trim()) || d.email || docId;
@@ -566,11 +573,11 @@
         key: `${colName}:${docId}`,
         colName,
         id: docId,
-        uid: d.uid ?? d.userId ?? docId,
+        uid: d.uid ?? d.userId ?? d.ownerId ?? docId,
         name: fullName.trim(),
         email: normalizeEmail(d.guardianEmail || d.email || ""),
         section: String(d.section || d.gradeLevel || d.level || ""),
-        appRole: String(d.appRole || d.role || ""),
+        appRole: String(d.appRole || d.role || "student"),
         createdAt: d.createdAt ?? d.created_at ?? null,
         schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.schoolName ?? d.school ?? ""),
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
@@ -810,38 +817,22 @@
       isLoadingAccounts = true;
       try {
         await syncScanRegistryFromFirestore();
-        const merged = new Map();
-        const cols = ["users", "school_teachers", "profiles", "students", "parent_cards"];
-        const snaps = await Promise.all(cols.map((c) => getDocs(collection(db, c)).catch(() => null)));
+        const snap = await getDocs(collection(db, STUDENTS_COLLECTION));
+        const studentsMap = new Map();
 
-        snaps.forEach((snap, idx) => {
-          if (!snap) return;
-          const colName = cols[idx];
-          snap.forEach((d) => {
-            const data = d.data() || {};
-            const uid = data.uid || data.userId || data.ownerId || d.id;
-            const acc = extractAccount(colName, d.id, { ...data, uid });
-            const prev = merged.get(uid);
-            merged.set(uid, {
-              ...acc,
-              ...prev,
-              name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
-              section: prev?.section || acc.section,
-              appRole: prev?.appRole || acc.appRole,
-              schoolNum: prev?.schoolNum || acc.schoolNum,
-              teacherPin: prev?.teacherPin || acc.teacherPin,
-              studentNum: prev?.studentNum || acc.studentNum,
-              email: prev?.email || acc.email,
-              createdAt: prev?.createdAt || acc.createdAt
-            });
-          });
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          if (!isStudentRecord(data)) return;
+          const uid = data.uid || data.userId || data.ownerId || d.id;
+          const acc = extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid });
+          studentsMap.set(uid, acc);
         });
 
-        allAccounts = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+        allAccounts = Array.from(studentsMap.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
         els.totalAccountsCount.textContent = String(allAccounts.length);
         renderAll();
         renderAllAccountsModal();
-        if (notify) showToast(`تم تحديث ${allAccounts.length} حساباً`);
+        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
       } catch (err) {
         showToast(`تعذر الجلب: ${err.message}`);
       } finally {
@@ -886,7 +877,7 @@
         <div class="detail-item"><span>رقم المدرسة</span><strong>${escapeHtml(acc.schoolNum || "—")}</strong></div>
         <div class="detail-item"><span>رقم PIN</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
         <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
-        <div class="detail-item"><span>رقم التلميذ / الحساب</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
+        <div class="detail-item"><span>رقم التلميذ</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
         <div class="detail-item"><span>تاريخ الإنشاء</span><strong>${escapeHtml(formatDateOnly(acc.createdAt))}</strong></div>
         <div class="detail-item"><span>عدد الأكواد المولّدة</span><strong>${stats.generatedCount}</strong></div>
         <div class="detail-item"><span>عداد المسح (أكواد فريدة)</span><strong>${stats.scannedUniqueCount}</strong></div>
@@ -907,7 +898,7 @@
 
       currentFiltered = getFilteredAccounts(f);
       els.listScopeBadge.textContent = String(currentFiltered.length);
-      els.listTitle.textContent = "عدد الحسابات المطابقة";
+      els.listTitle.textContent = "عدد التلاميذ المطابقين";
       els.listWrap.classList.add("visible");
       const showBatch = currentFiltered.length > 0;
       els.batchPdfBtn.style.display = showBatch ? "inline-block" : "none";
@@ -947,7 +938,7 @@
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
-        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد حسابات مسجلة.</div></div>`;
+        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مسجلة.</div></div>`;
         return;
       }
       els.allAccountsModalList.innerHTML = list.map((acc) => {
@@ -1000,7 +991,7 @@
     els.generateSelectedQrBtn.addEventListener("click", async () => {
       if (!auth.currentUser) return showToast("سجّل الدخول أولاً");
       const targets = currentFiltered.length ? currentFiltered : allAccounts;
-      if (!targets.length) return showToast("لا توجد حسابات لتوليد QR لها");
+      if (!targets.length) return showToast("لا توجد ملفات تلاميذ لتوليد QR لها");
       await showQrForAccount(targets[0]);
       showToast(`تم توليد QR المشفر لـ ${targets[0].name}`);
     });
