@@ -188,7 +188,7 @@
         </div>
         <div class="total-pill qr">
           <span>التصدير</span>
-          <b>PDF فقط</b>
+          <b>PDF / PNG</b>
         </div>
 
         <form id="authFields" style="display:flex; flex-wrap:wrap; gap:8px; margin:0;">
@@ -243,6 +243,7 @@
         <div class="bulk-actions">
           <button id="generateSelectedQrBtn" class="ok" type="button">توليد QR للمطابق</button>
           <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF)</button>
+          <button id="batchPngBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PNG)</button>
           <span id="batchProgress" class="progress-text"></span>
         </div>
       </div>
@@ -257,6 +258,7 @@
         <div class="qr-meta" id="qrMetaInfo"></div>
         <div class="bulk-actions">
           <button id="downloadSinglePdfBtn" class="ok" type="button">حفظ PDF</button>
+          <button id="downloadSinglePngBtn" type="button">حفظ PNG</button>
           <button id="simulateScanBtn" class="secondary" type="button">تسجيل مسح الكود الحالي</button>
           <button id="closeQrBtn" class="secondary" type="button">إخفاء</button>
         </div>
@@ -298,6 +300,7 @@
       <div class="detail-grid" id="detailsGrid"></div>
       <div class="bulk-actions">
         <button id="detailsGenerateQrBtn" class="ok" type="button">توليد كود QR جديد (PDF)</button>
+        <button id="detailsGeneratePngBtn" type="button">توليد كود QR جديد (PNG)</button>
       </div>
     </div>
   </div>
@@ -361,11 +364,13 @@
       studentInput: document.getElementById("studentInput"),
       generateSelectedQrBtn: document.getElementById("generateSelectedQrBtn"),
       batchPdfBtn: document.getElementById("batchPdfBtn"),
+      batchPngBtn: document.getElementById("batchPngBtn"),
       batchProgress: document.getElementById("batchProgress"),
       qrPanel: document.getElementById("qrPanel"),
       qrCanvas: document.getElementById("qrCanvas"),
       qrMetaInfo: document.getElementById("qrMetaInfo"),
       downloadSinglePdfBtn: document.getElementById("downloadSinglePdfBtn"),
+      downloadSinglePngBtn: document.getElementById("downloadSinglePngBtn"),
       simulateScanBtn: document.getElementById("simulateScanBtn"),
       closeQrBtn: document.getElementById("closeQrBtn"),
       listWrap: document.getElementById("listWrap"),
@@ -383,6 +388,7 @@
       detailsAccountName: document.getElementById("detailsAccountName"),
       detailsGrid: document.getElementById("detailsGrid"),
       detailsGenerateQrBtn: document.getElementById("detailsGenerateQrBtn"),
+      detailsGeneratePngBtn: document.getElementById("detailsGeneratePngBtn"),
       toast: document.getElementById("toast")
     };
 
@@ -729,6 +735,12 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
+    function canvasToPngBlob(canvas) {
+      return new Promise((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), "image/png", 1.0);
+      });
+    }
+
     async function exportAccountsToPdf(accountsList, fileNameLabel) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) return showToast("مكتبة PDF غير متوفرة");
@@ -760,6 +772,37 @@
       updateQrMetaInfo();
       triggerBlobDownload(pdf.output("blob"), `Wadiaa_QR_${fileNameLabel}.pdf`);
       showToast("تم حفظ ملف PDF بنجاح");
+    }
+
+    async function exportAccountsToPng(accountsList, fileNameLabel) {
+      const tempCanvas = document.createElement("canvas");
+
+      for (let i = 0; i < accountsList.length; i++) {
+        const item = accountsList[i];
+        els.batchProgress.textContent = `جارٍ تجهيز PNG: ${i + 1} / ${accountsList.length}`;
+
+        const cipher = (accountsList.length === 1 && selectedAccount?.uid === item.uid && currentCipher)
+          ? currentCipher
+          : await buildNumericEncryptedPayload(item);
+        registerGeneratedCode(item, cipher);
+
+        await renderQrCanvas(cipher, item.name, tempCanvas);
+        const blob = await canvasToPngBlob(tempCanvas);
+        if (blob) {
+          const suffix = accountsList.length === 1
+            ? safeFileName(item.name)
+            : `${String(i + 1).padStart(2, "0")}_${safeFileName(item.name)}`;
+          triggerBlobDownload(blob, `Wadiaa_QR_${fileNameLabel}_${suffix}.png`);
+          if (accountsList.length > 1 && i < accountsList.length - 1) {
+            await new Promise((r) => setTimeout(r, 220));
+          }
+        }
+      }
+
+      renderAll();
+      renderAllAccountsModal();
+      updateQrMetaInfo();
+      showToast(accountsList.length === 1 ? "تم حفظ صورة PNG بنجاح" : `تم تحميل ${accountsList.length} صور PNG`);
     }
 
     async function loadAllAccounts(notify = false) {
@@ -857,6 +900,7 @@
         currentFiltered = [];
         els.listWrap.classList.remove("visible");
         els.batchPdfBtn.style.display = "none";
+        els.batchPngBtn.style.display = "none";
         els.accountsList.innerHTML = "";
         return;
       }
@@ -865,7 +909,9 @@
       els.listScopeBadge.textContent = String(currentFiltered.length);
       els.listTitle.textContent = "عدد الحسابات المطابقة";
       els.listWrap.classList.add("visible");
-      els.batchPdfBtn.style.display = currentFiltered.length ? "inline-block" : "none";
+      const showBatch = currentFiltered.length > 0;
+      els.batchPdfBtn.style.display = showBatch ? "inline-block" : "none";
+      els.batchPngBtn.style.display = showBatch ? "inline-block" : "none";
 
       if (!currentFiltered.length) {
         els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة.</div></div>`;
@@ -885,7 +931,8 @@
               <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
             </div>
             <div class="actions">
-              <button class="ok" data-action="qr" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PDF)</button>
+              <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PDF)</button>
+              <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PNG)</button>
             </div>
           </div>
         `;
@@ -916,7 +963,8 @@
               <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
             </div>
             <div class="actions">
-              <button class="ok" data-action="qr" data-key="${escapeHtml(acc.key)}" type="button">توليد QR</button>
+              <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PDF)</button>
+              <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">توليد QR (PNG)</button>
             </div>
           </div>
         `;
@@ -931,6 +979,12 @@
         if (!acc) return;
         els.allAccountsModal.classList.remove("open");
         await showQrForAccount(acc);
+        if (btn.dataset.action === "qr-pdf") {
+          await exportAccountsToPdf([acc], safeFileName(acc.name));
+        } else if (btn.dataset.action === "qr-png") {
+          await exportAccountsToPng([acc], "SINGLE");
+        }
+        els.batchProgress.textContent = "";
         return;
       }
       const card = e.target.closest("[data-details-key]");
@@ -962,6 +1016,17 @@
       }
     });
 
+    els.downloadSinglePngBtn.addEventListener("click", async () => {
+      if (!selectedAccount) return;
+      els.downloadSinglePngBtn.disabled = true;
+      try {
+        await exportAccountsToPng([selectedAccount], "SINGLE");
+      } finally {
+        els.batchProgress.textContent = "";
+        els.downloadSinglePngBtn.disabled = false;
+      }
+    });
+
     els.simulateScanBtn.addEventListener("click", () => {
       if (!selectedAccount || !currentCipher) return;
       const added = recordQrScan(selectedAccount.uid, currentCipher);
@@ -978,6 +1043,7 @@
     els.batchPdfBtn.addEventListener("click", async () => {
       if (!currentFiltered.length) return;
       els.batchPdfBtn.disabled = true;
+      els.batchPngBtn.disabled = true;
       try {
         const pinLabel = cleanDigits(els.pinInput.value) || "QR_BATCH";
         await exportAccountsToPdf(currentFiltered, pinLabel);
@@ -986,6 +1052,23 @@
       } finally {
         els.batchProgress.textContent = "";
         els.batchPdfBtn.disabled = false;
+        els.batchPngBtn.disabled = false;
+      }
+    });
+
+    els.batchPngBtn.addEventListener("click", async () => {
+      if (!currentFiltered.length) return;
+      els.batchPdfBtn.disabled = true;
+      els.batchPngBtn.disabled = true;
+      try {
+        const pinLabel = cleanDigits(els.pinInput.value) || "QR_BATCH";
+        await exportAccountsToPng(currentFiltered, pinLabel);
+      } catch (err) {
+        showToast(`تعذر إنشاء PNG: ${err.message}`);
+      } finally {
+        els.batchProgress.textContent = "";
+        els.batchPdfBtn.disabled = false;
+        els.batchPngBtn.disabled = false;
       }
     });
 
@@ -993,6 +1076,16 @@
       if (!detailsTargetAccount) return;
       els.accountDetailsModal.classList.remove("open");
       await showQrForAccount(detailsTargetAccount);
+      await exportAccountsToPdf([detailsTargetAccount], safeFileName(detailsTargetAccount.name));
+      els.batchProgress.textContent = "";
+    });
+
+    els.detailsGeneratePngBtn.addEventListener("click", async () => {
+      if (!detailsTargetAccount) return;
+      els.accountDetailsModal.classList.remove("open");
+      await showQrForAccount(detailsTargetAccount);
+      await exportAccountsToPng([detailsTargetAccount], "SINGLE");
+      els.batchProgress.textContent = "";
     });
 
     els.openAllAccountsModalBtn.addEventListener("click", () => {
