@@ -282,7 +282,7 @@
   <div class="modal-backdrop" id="allAccountsModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>ملفات التلاميذ الخاصة بحسابك (<span id="modalAllCount">0</span>)</h2>
+        <h2>جميع ملفات التلاميذ (<span id="modalAllCount">0</span>)</h2>
         <button id="closeAllAccountsModalBtn" class="secondary" type="button">إغلاق</button>
       </div>
       <input id="modalFilterInput" type="text" placeholder="تصفية بالاسم أو المدرسة أو PIN أو المستوى..." />
@@ -315,8 +315,9 @@
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs, query, where, doc, setDoc
+      getFirestore, collection, getDocs, doc, setDoc
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
@@ -335,13 +336,13 @@
     const PVC_H_MM = 85.6;
     const STORAGE_KEY_SCANS = "wadiaa_qr_scan_registry_v1";
     const SCANNED_QR_REGISTRY = "scanned_qr_registry";
-    const STUDENTS_COLLECTION = "students";
-    const ALLOWED_APP_SOURCES = new Set(["", "wadiaa_files", "wadiaa-files", "wadiaa", "files"]);
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
     const auth = getAuth(app);
     const db = getFirestore(app);
+    const functions = getFunctions(app, "europe-west1");
+    const manageWadiaaAccountsCallable = httpsCallable(functions, "manageWadiaaAccounts");
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
     const els = {
@@ -479,7 +480,6 @@
           const acc = allAccounts.find((a) => a.uid === uid);
           setDoc(doc(db, SCANNED_QR_REGISTRY, `${uid}__${qrKey}`), {
             uid,
-            ownerUid: auth.currentUser.uid,
             qrKey,
             schoolNum: cleanDigits(acc?.schoolNum || ""),
             pin: normalizePin(acc?.teacherPin || ""),
@@ -563,34 +563,10 @@
     }
 
     function isStudentRecord(d = {}) {
-      const role = norm(d.appRole || d.role || d.accountType || d.type || "");
-      if (!role) return true;
-      return ["student", "pupil", "تلميذ", "تلميذة"].includes(role);
-    }
-
-    function isOwnedByCurrentUser(d = {}, user) {
-      if (!user) return false;
-      const appSource = norm(d.appSource || d.sourceApp || d.platform || "");
-      if (appSource && !ALLOWED_APP_SOURCES.has(appSource)) return false;
-
-      const ownerCandidates = [
-        d.ownerUid, d.ownerId, d.userId, d.createdBy, d.creatorUid, d.teacherUid, d.accountUid
-      ].map((v) => String(v || "").trim()).filter(Boolean);
-
-      if (ownerCandidates.length > 0) {
-        return ownerCandidates.includes(user.uid);
-      }
-
-      const emailCandidates = [
-        d.ownerEmail, d.createdByEmail, d.accountEmail, d.guardianEmail, d.email
-      ].map(normalizeEmail).filter(Boolean);
-
-      const currentEmail = normalizeEmail(user.email || "");
-      if (currentEmail && emailCandidates.length > 0) {
-        return emailCandidates.includes(currentEmail);
-      }
-
-      return false;
+      const role = norm(d.role || d.appRole || d.accountType || "");
+      if (["admin", "superadmin", "teacher", "school_admin"].includes(role)) return false;
+      if (d.isAdmin === true) return false;
+      return true;
     }
 
     function extractAccount(colName, docId, d = {}) {
@@ -600,15 +576,14 @@
         key: `${colName}:${docId}`,
         colName,
         id: docId,
-        uid: d.uid ?? d.userId ?? d.ownerId ?? docId,
+        uid: d.uid ?? d.userId ?? docId,
         name: fullName.trim(),
         email: normalizeEmail(d.guardianEmail || d.email || ""),
         section: String(d.section || d.gradeLevel || d.level || ""),
-        appRole: String(d.appRole || d.role || "student"),
         createdAt: d.createdAt ?? d.created_at ?? null,
-        schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.schoolName ?? d.school ?? ""),
+        schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? ""),
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
-        studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? "")
+        studentNum: String(d.studentNum ?? d.studentNumber ?? d.student_id ?? d.number ?? "")
       };
     }
 
@@ -840,43 +815,57 @@
     }
 
     async function loadAllAccounts(notify = false) {
-      const user = auth.currentUser;
-      if (!user || isLoadingAccounts) return;
+      if (!auth.currentUser || isLoadingAccounts) return;
       isLoadingAccounts = true;
       try {
         await syncScanRegistryFromFirestore();
-        const colRef = collection(db, STUDENTS_COLLECTION);
-        const ownerFields = ["ownerUid", "userId", "createdBy", "uid"];
-        const studentsMap = new Map();
-        let querySucceeded = false;
+        const merged = new Map();
 
-        for (const field of ownerFields) {
-          try {
-            const snap = await getDocs(query(colRef, where(field, "==", user.uid)));
-            querySucceeded = true;
-            snap.forEach((d) => {
-              const data = d.data() || {};
-              if (!isStudentRecord(data) || !isOwnedByCurrentUser(data, user)) return;
-              const docKey = d.id;
-              studentsMap.set(docKey, extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid: data.uid || d.id }));
-            });
-          } catch (_) {}
-        }
+        // 1) الجلب من دالة السحابة المعتمدة في وديعة للحسابات
+        try {
+          const res = await manageWadiaaAccountsCallable({ action: "list_accounts" });
+          const remoteList = Array.isArray(res?.data?.accounts) ? res.data.accounts : [];
+          remoteList.forEach((item) => {
+            if (!isStudentRecord(item)) return;
+            const uid = item.uid || item.id;
+            if (!uid) return;
+            const acc = extractAccount(item.primaryCol || "students", uid, item);
+            merged.set(uid, { ...merged.get(uid), ...acc });
+          });
+        } catch (_) {}
 
-        if (!querySucceeded && studentsMap.size === 0) {
-          const snap = await getDocs(colRef);
+        // 2) دمج مجموعات التلاميذ والبطاقات/الملفات المرتبطة بها
+        const studentCols = ["students", "profiles", "parent_cards"];
+        const snaps = await Promise.all(studentCols.map((c) => getDocs(collection(db, c)).catch(() => null)));
+
+        snaps.forEach((snap, idx) => {
+          if (!snap) return;
+          const colName = studentCols[idx];
           snap.forEach((d) => {
             const data = d.data() || {};
-            if (!isStudentRecord(data) || !isOwnedByCurrentUser(data, user)) return;
-            studentsMap.set(d.id, extractAccount(STUDENTS_COLLECTION, d.id, { ...data, uid: data.uid || d.id }));
+            if (!isStudentRecord(data)) return;
+            const uid = data.uid || data.userId || data.ownerId || d.id;
+            const acc = extractAccount(colName, d.id, { ...data, uid });
+            const prev = merged.get(uid);
+            merged.set(uid, {
+              ...acc,
+              ...prev,
+              name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
+              section: prev?.section || acc.section,
+              schoolNum: prev?.schoolNum || acc.schoolNum,
+              teacherPin: prev?.teacherPin || acc.teacherPin,
+              studentNum: prev?.studentNum || acc.studentNum,
+              email: prev?.email || acc.email,
+              createdAt: prev?.createdAt || acc.createdAt
+            });
           });
-        }
+        });
 
-        allAccounts = Array.from(studentsMap.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+        allAccounts = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
         els.totalAccountsCount.textContent = String(allAccounts.length);
         renderAll();
         renderAllAccountsModal();
-        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ خاص بحسابك`);
+        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
       } catch (err) {
         showToast(`تعذر الجلب: ${err.message}`);
       } finally {
@@ -949,7 +938,7 @@
       els.batchPngBtn.style.display = showBatch ? "inline-block" : "none";
 
       if (!currentFiltered.length) {
-        els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة ضمن ملفات حسابك.</div></div>`;
+        els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة.</div></div>`;
         return;
       }
 
@@ -982,7 +971,7 @@
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
-        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مرتبطة بحسابك.</div></div>`;
+        els.allAccountsModalList.innerHTML = `<div class="account-card"><div>لا توجد ملفات تلاميذ مسجلة.</div></div>`;
         return;
       }
       els.allAccountsModalList.innerHTML = list.map((acc) => {
