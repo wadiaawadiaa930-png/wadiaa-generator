@@ -76,7 +76,7 @@
     .box-body.open { display: flex; flex-direction: column; gap: 12px; }
 
     .unified-grid {
-      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
       background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
     }
     .unified-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -168,6 +168,9 @@
     }
     .progress-text { font-size: 13px; color: var(--accent); font-weight: 700; }
     #qr-source { display: none; }
+    @media (max-width: 900px) {
+      .unified-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 760px) {
       .unified-grid, .detail-grid { grid-template-columns: 1fr; }
     }
@@ -227,12 +230,16 @@
             <input id="schoolInput" type="text" inputmode="numeric" placeholder="مثال: 012" autocomplete="off" />
           </label>
           <label>
-            رقم الـ PIN
+            رقم الـ PIN الأول
             <input id="pinInput" type="text" inputmode="numeric" placeholder="مثال: 4589" autocomplete="off" />
           </label>
           <label>
             رقم التلميذ
             <input id="studentInput" type="text" inputmode="numeric" placeholder="مثال: 001" autocomplete="off" />
+          </label>
+          <label>
+            رقم الـ PIN الثاني
+            <input id="pin2Input" type="text" inputmode="numeric" placeholder="اختياري / من السجل" autocomplete="off" />
           </label>
         </div>
 
@@ -302,6 +309,7 @@
 
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
     import {
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
@@ -309,16 +317,15 @@
     import {
       getFirestore, collection, getDocs
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
     const firebaseConfig = {
-      apiKey: "AIzaSyCIUnZakFSFIBM9AG_vW2gRBOKt8nzgKCs",
-      authDomain: "wadiaa-files-bbc17.firebaseapp.com",
-      projectId: "wadiaa-files-bbc17",
-      storageBucket: "wadiaa-files-bbc17.firebasestorage.app",
-      messagingSenderId: "15359736142",
-      appId: "1:15359736142:web:f154bc0cf90391819d861f",
-      measurementId: "G-JP83NJ1CK3"
+      apiKey: "AIzaSyC7no9G8E9uhrmeRTc7_iI5MlV6dq16gBI",
+      authDomain: "wadiaa-e1cfb.firebaseapp.com",
+      projectId: "wadiaa-e1cfb",
+      storageBucket: "wadiaa-e1cfb.firebasestorage.app",
+      messagingSenderId: "720622985678",
+      appId: "1:720622985678:web:d0e43c77a951068d9a4b9f",
+      measurementId: "G-8KH30YTMGS"
     };
 
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
@@ -329,10 +336,9 @@
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
+    try { getAnalytics(app); } catch (_) {}
     const auth = getAuth(app);
     const db = getFirestore(app);
-    const functions = getFunctions(app, "europe-west1");
-    const manageWadiaaAccountsCallable = httpsCallable(functions, "manageWadiaaAccounts");
     setPersistence(auth, browserLocalPersistence).catch(() => {});
 
     const els = {
@@ -355,6 +361,7 @@
       schoolInput: document.getElementById("schoolInput"),
       pinInput: document.getElementById("pinInput"),
       studentInput: document.getElementById("studentInput"),
+      pin2Input: document.getElementById("pin2Input"),
       generateSelectedQrBtn: document.getElementById("generateSelectedQrBtn"),
       batchPdfBtn: document.getElementById("batchPdfBtn"),
       batchPngBtn: document.getElementById("batchPngBtn"),
@@ -472,7 +479,8 @@
         createdAt: d.createdAt ?? d.created_at ?? null,
         schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? ""),
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
-        studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? "")
+        studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? ""),
+        pin2: String(d.pin2 ?? d.secondPin ?? d.pin_2 ?? d.second_pin ?? "")
       };
     }
 
@@ -480,7 +488,13 @@
       const s = String(acc.schoolNum ?? "").trim();
       const p = String(acc.teacherPin ?? "").trim();
       const st = String(acc.studentNum ?? "").trim();
-      const parts = [s && `مدرسة ${s}`, p && `PIN ${p}`, st && `رقم ${st}`].filter(Boolean);
+      const p2 = String(acc.pin2 ?? "").trim();
+      const parts = [
+        s && `مدرسة ${s}`,
+        p && `PIN1 ${p}`,
+        st && `رقم ${st}`,
+        p2 && `PIN2 ${p2}`
+      ].filter(Boolean);
       return parts.length ? parts.join(" • ") : "—";
     }
 
@@ -490,9 +504,16 @@
       return out;
     }
 
-    async function deriveStableAesKey(schoolNum, keyScope) {
+    async function deriveStableAesKey(email, schoolNum, pin1, studentNum, pin2) {
       const enc = new TextEncoder();
-      const material = `${AES_PASSPHRASE}|${cleanDigits(schoolNum)}|${String(keyScope || "admin")}`;
+      const material = [
+        AES_PASSPHRASE,
+        normalizeEmail(email),
+        cleanDigits(schoolNum),
+        normalizePin(pin1),
+        normalizeStudentNo(studentNum),
+        normalizePin(pin2)
+      ].join("|");
       const baseKey = await crypto.subtle.importKey("raw", enc.encode(material), "PBKDF2", false, ["deriveKey"]);
       return crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: enc.encode(AES_SALT), iterations: 120000, hash: "SHA-256" },
@@ -502,29 +523,31 @@
 
     async function deriveDeterministicIv(seedText) {
       const enc = new TextEncoder();
-      const hashBuf = await crypto.subtle.digest("SHA-256", enc.encode(`WADIAA_IV_V1|${seedText}`));
+      const hashBuf = await crypto.subtle.digest("SHA-256", enc.encode(`WADIAA_IV_V2|${seedText}`));
       return new Uint8Array(hashBuf).slice(0, 12);
     }
 
     async function buildNumericEncryptedPayload(acc) {
+      const email = normalizeEmail(acc.email || auth.currentUser?.email || "");
       const school = cleanDigits(acc.schoolNum);
-      const pin = normalizePin(acc.teacherPin);
+      const pin1 = normalizePin(acc.teacherPin);
       const stNum = normalizeStudentNo(acc.studentNum);
+      const pin2 = normalizePin(els.pin2Input.value || acc.pin2);
       const stableId = String(acc.id || acc.uid || "").trim();
-      const keyScope = `${school}:${pin}:${stNum}`;
 
-      const iv = await deriveDeterministicIv(`${stableId}|${school}|${pin}|${stNum}`);
-      const key = await deriveStableAesKey(school, keyScope);
+      const iv = await deriveDeterministicIv(`${email}|${school}|${pin1}|${stNum}|${pin2}|${stableId}`);
+      const key = await deriveStableAesKey(email, school, pin1, stNum, pin2);
       const record = {
+        e: email,
         s: school,
-        p: pin,
+        p: pin1,
         n: stNum,
+        p2: pin2,
         t: acc.name,
-        e: acc.email,
         g: acc.section || "",
         r: "student",
         i: stableId,
-        c: acc.colName || "students"
+        c: acc.colName || "student"
       };
       const plainBytes = new TextEncoder().encode(JSON.stringify(record));
       const cipherBuf = await crypto.subtle.encrypt(
@@ -579,7 +602,6 @@
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, size, size);
 
-            // مساحة كبيرة جداً للـ QR مع Quiet Zone واضحة لالتقاط سريع من الكاميرا والمعرض
             const qrSize = 740;
             const qrX = (size - qrSize) / 2;
             const qrY = 36;
@@ -702,20 +724,7 @@
       isLoadingAccounts = true;
       try {
         const merged = new Map();
-
-        try {
-          const res = await manageWadiaaAccountsCallable({ action: "list_accounts" });
-          const remoteList = Array.isArray(res?.data?.accounts) ? res.data.accounts : [];
-          remoteList.forEach((item) => {
-            if (!isStudentRecord(item)) return;
-            const uid = String(item.uid || item.id || "");
-            if (!uid) return;
-            const acc = extractAccount(item.primaryCol || "students", uid, item);
-            merged.set(uid, { ...merged.get(uid), ...acc });
-          });
-        } catch (_) {}
-
-        const studentCols = ["students", "profiles", "parent_cards"];
+        const studentCols = ["student", "students", "profiles", "parent_cards"];
         const snaps = await Promise.all(studentCols.map((c) => getDocs(collection(db, c)).catch(() => null)));
 
         snaps.forEach((snap, idx) => {
@@ -736,6 +745,7 @@
               schoolNum: prev?.schoolNum || acc.schoolNum,
               teacherPin: prev?.teacherPin || acc.teacherPin,
               studentNum: prev?.studentNum || acc.studentNum,
+              pin2: prev?.pin2 || acc.pin2,
               email: prev?.email || acc.email,
               createdAt: prev?.createdAt || acc.createdAt
             });
@@ -759,12 +769,13 @@
         nameQ: norm(els.nameSearchInput.value),
         schoolQ: norm(els.schoolInput.value),
         pinQ: norm(els.pinInput.value),
-        studentQ: norm(els.studentInput.value)
+        studentQ: norm(els.studentInput.value),
+        pin2Q: norm(els.pin2Input.value)
       };
     }
 
     function hasAnyFilter(f) {
-      return Boolean(f.nameQ || f.schoolQ || f.pinQ || f.studentQ);
+      return Boolean(f.nameQ || f.schoolQ || f.pinQ || f.studentQ || f.pin2Q);
     }
 
     function matchField(actual, queryVal) {
@@ -779,6 +790,7 @@
         if (!matchField(acc.schoolNum, f.schoolQ)) return false;
         if (!matchField(acc.teacherPin, f.pinQ)) return false;
         if (!matchField(acc.studentNum, f.studentQ)) return false;
+        if (!matchField(acc.pin2, f.pin2Q)) return false;
         return true;
       });
     }
@@ -788,10 +800,11 @@
       els.detailsAccountName.textContent = acc.name;
       els.detailsGrid.innerHTML = `
         <div class="detail-item"><span>رقم المدرسة</span><strong>${escapeHtml(acc.schoolNum || "—")}</strong></div>
-        <div class="detail-item"><span>رقم PIN</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
-        <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
+        <div class="detail-item"><span>رقم PIN الأول</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
         <div class="detail-item"><span>رقم التلميذ</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
-        <div class="detail-item"><span>بريد ولي الأمر</span><strong>${escapeHtml(acc.email || "—")}</strong></div>
+        <div class="detail-item"><span>رقم PIN الثاني</span><strong>${escapeHtml(acc.pin2 || "—")}</strong></div>
+        <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
+        <div class="detail-item"><span>البريد الإلكتروني</span><strong>${escapeHtml(acc.email || "—")}</strong></div>
         <div class="detail-item"><span>تاريخ الإنشاء</span><strong>${escapeHtml(formatDateOnly(acc.createdAt))}</strong></div>
       `;
       els.accountDetailsModal.classList.add("open");
@@ -841,7 +854,7 @@
       const q = norm(els.modalFilterInput.value);
       const list = allAccounts.filter((acc) => {
         if (!q) return true;
-        return [acc.name, acc.schoolNum, acc.teacherPin, acc.studentNum, acc.section].some((v) => norm(v).includes(q));
+        return [acc.name, acc.schoolNum, acc.teacherPin, acc.studentNum, acc.pin2, acc.section].some((v) => norm(v).includes(q));
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
@@ -986,7 +999,7 @@
     document.addEventListener("click", () => els.gearMenu.classList.remove("open"));
     els.gearMenu.addEventListener("click", (e) => e.stopPropagation());
 
-    [els.nameSearchInput, els.schoolInput, els.pinInput, els.studentInput].forEach((inp) => {
+    [els.nameSearchInput, els.schoolInput, els.pinInput, els.studentInput, els.pin2Input].forEach((inp) => {
       inp.addEventListener("input", renderAll);
     });
 
@@ -995,6 +1008,7 @@
       els.schoolInput.value = "";
       els.pinInput.value = "";
       els.studentInput.value = "";
+      els.pin2Input.value = "";
       renderAll();
     });
 
