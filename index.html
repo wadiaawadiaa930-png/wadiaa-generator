@@ -501,60 +501,77 @@
       return "";
     }
 
-    function extractFatherSignature(d = {}) {
-      const relation = norm(d.guardianRelation || d.parentRelation || d.relation || d.guardianType || "");
-      const isFatherRelation = ["father", "dad", "الأب", "الاب", "أب", "اب"].includes(relation);
+    // استخراج إمضاء الأب مطابقاً تماماً لطريقة كود الإدارة (guardianSignatures)
+    function extractFatherSignature(s = {}) {
+      if (Array.isArray(s.guardianSignatures)) {
+        const fatherEntry = s.guardianSignatures.find((x) => x && x.image && x.owner !== "mother");
+        if (fatherEntry && fatherEntry.image) {
+          return { text: "إمضاء ولي الأمر الأب", url: String(fatherEntry.image).trim() };
+        }
+      }
 
       const directUrl = String(
-        d.fatherSignatureUrl || d.fatherSignature || d.father_signature_url || d.father_signature || ""
+        s.fatherSignatureUrl || s.fatherSignature || s.father_signature_url || s.father_signature || ""
       ).trim();
       if (directUrl) return { text: "إمضاء ولي الأمر الأب", url: directUrl };
 
-      if (d.father && typeof d.father === "object") {
-        const fSig = String(d.father.signatureUrl || d.father.signature || "").trim();
+      if (s.father && typeof s.father === "object") {
+        const fSig = String(s.father.signatureUrl || s.father.signature || "").trim();
         if (fSig) return { text: "إمضاء ولي الأمر الأب", url: fSig };
       }
 
-      if (isFatherRelation) {
-        const relSig = String(d.parentSignatureUrl || d.parentSignature || d.guardianSignature || "").trim();
+      const relation = norm(s.guardianRelation || s.parentRelation || s.relation || s.guardianType || "");
+      if (["father", "dad", "الأب", "الاب", "أب", "اب"].includes(relation)) {
+        const relSig = String(s.parentSignatureUrl || s.parentSignature || s.guardianSignature || "").trim();
         if (relSig) return { text: "إمضاء ولي الأمر الأب", url: relSig };
       }
 
       return { text: "إمضاء ولي الأمر الأب", url: "" };
     }
 
-    function extractAccount(colName, docId, d = {}) {
-      const firstName = String(d.firstName || d.prenom || d.first_name || "").trim();
-      const lastName = String(d.lastName || d.nom || d.last_name || "").trim();
-      const fullName = [d.fullName, d.name, d.studentName, [firstName, lastName].filter(Boolean).join(" ")]
-        .find((v) => typeof v === "string" && v.trim()) || d.email || docId;
+    // استخراج بيانات التلميذ مطابقةً تماماً لكود الإدارة (دعم الكائن المتداخل student وجميع حقول الصور)
+    function extractAccount(colName, docId, raw = {}) {
+      const nested = raw?.student && typeof raw.student === "object" ? raw.student : {};
+      const s = { ...nested, ...raw };
 
-      const rawGender = norm(d.gender || d.sex || d.genre || "");
+      const firstName = String(s.firstName || nested.firstName || s.prenom || s.first_name || "").trim();
+      const lastName = String(s.lastName || nested.lastName || s.nom || s.last_name || "").trim();
+      const fullName = [s.fullName, nested.fullName, s.name, s.studentName, [firstName, lastName].filter(Boolean).join(" ")]
+        .find((v) => typeof v === "string" && v.trim()) || s.email || docId;
+
+      const rawGender = norm(s.gender || nested.gender || s.sex || s.genre || "");
       const isFemale = ["female", "f", "أنثى", "انثى", "تلميذة", "girl"].includes(rawGender);
-      const schoolNum = String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? "");
-      const fatherSig = extractFatherSignature(d);
+      const schoolNum = String(s.schoolNum ?? s.schoolNumber ?? s.school_id ?? s.schoolId ?? s.school ?? "");
+
+      const studentPhoto = String(
+        s.studentPhoto || s.studentPhotoUrl || s.photoUrl || s.photoURL || s.photo ||
+        s.profilePhoto || s.imageUrl || s.image || s.avatar ||
+        nested.studentPhoto || nested.photoUrl || nested.photo || ""
+      ).trim();
+
+      const fatherSig = extractFatherSignature(s);
 
       return {
         key: `${colName}:${docId}`,
         colName,
         id: docId,
-        uid: String(d.uid ?? d.userId ?? d.ownerId ?? docId),
+        uid: String(s.uid ?? s.userId ?? s.ownerId ?? docId),
         name: fullName.trim(),
         firstName: firstName || fullName.split(" ")[0] || "",
         lastName: lastName || fullName.split(" ").slice(1).join(" ") || "",
         gender: isFemale ? "female" : "male",
-        schoolName: resolveSchoolName(d, schoolNum),
-        teacherName: String(d.teacherName || d.teacher_name || d.teacher || ""),
-        photoUrl: String(d.photoUrl || d.photoURL || d.avatarUrl || d.imageUrl || d.photo || ""),
+        schoolName: resolveSchoolName(s, schoolNum),
+        teacherName: String(s.teacherName || s.teacher_name || s.teacher || ""),
+        photoUrl: studentPhoto,
         fatherSignatureLabel: fatherSig.text,
         fatherSignatureUrl: fatherSig.url,
-        email: normalizeEmail(d.guardianEmail || d.parentEmail || d.email || ""),
-        section: String(d.section || d.gradeLevel || d.level || ""),
-        createdAt: d.createdAt ?? d.created_at ?? null,
+        email: normalizeEmail(s.guardianEmail || s.parentEmail || s.email || ""),
+        section: String(s.classNum || s.section || s.gradeLevel || s.level || s.grade || ""),
+        createdAt: s.createdAt ?? s.created_at ?? null,
         schoolNum,
-        teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
-        studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? ""),
-        pin2: String(d.pin2 ?? d.secondPin ?? d.pin_2 ?? d.second_pin ?? "")
+        teacherPin: String(s.teacherPin ?? s.pin ?? s.teacher_pin ?? ""),
+        studentNum: String(s.studentNumberFormatted ?? s.studentNumber ?? s.studentNum ?? s.student_id ?? s.number ?? ""),
+        pin2: String(s.teacherPin2 ?? s.pin2 ?? s.secondPin ?? s.pin_2 ?? s.second_pin ?? "")
       };
     }
 
@@ -719,6 +736,20 @@
       });
     }
 
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
     function drawImageCover(ctx, img, x, y, w, h) {
       const iw = img.naturalWidth || img.width || 1;
       const ih = img.naturalHeight || img.height || 1;
@@ -728,8 +759,7 @@
       const sx = (iw - sw) / 2;
       const sy = (ih - sh) / 2;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
+      drawRoundRect(ctx, x, y, w, h, 14);
       ctx.clip();
       ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
       ctx.restore();
@@ -750,35 +780,37 @@
       return gender === "female"
         ? {
             title: "بطاقة تلميذة",
-            topBar: "#db2777",
+            topBar: "#be185d",
             bottomBar: "#9d174d",
-            trimGold: "#f472b6",
-            softPanel: "#fdf2f8",
+            accent: "#f472b6",
+            softBg: "#fdf2f8",
             softBorder: "#f9a8d4",
-            bracket: "#9d174d",
+            labelColor: "#831843",
+            bracket: "#be185d",
             signatureRed: "#dc2626"
           }
         : {
             title: "بطاقة تلميذ",
             topBar: "#153670",
-            bottomBar: "#153670",
-            trimGold: "#d7a85a",
-            softPanel: "#eff6ff",
-            softBorder: "#93c5fd",
+            bottomBar: "#0f2957",
+            accent: "#60a5fa",
+            softBg: "#eff6ff",
+            softBorder: "#bfdbfe",
+            labelColor: "#1e3a8a",
             bracket: "#153670",
             signatureRed: "#dc2626"
           };
     }
 
     function drawQrCornerBrackets(ctx, x, y, size, color) {
-      const arm = Math.round(size * 0.24);
-      const pad = 12;
+      const arm = Math.round(size * 0.22);
+      const pad = 8;
       const bx = x - pad;
       const by = y - pad;
       const bs = size + pad * 2;
       ctx.save();
       ctx.strokeStyle = color;
-      ctx.lineWidth = 11;
+      ctx.lineWidth = 10;
       ctx.lineCap = "square";
 
       ctx.beginPath();
@@ -819,102 +851,206 @@
       cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      const bgGrad = ctx.createLinearGradient(0, 128, W, H - 48);
-      bgGrad.addColorStop(0, "#cfd4dc");
-      bgGrad.addColorStop(0.5, "#bfc6d0");
-      bgGrad.addColorStop(1, "#aeb6c2");
-      ctx.fillStyle = bgGrad;
+      // خلفية البطاقة الوسطى: أبيض نقي مريح للعين
+      ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, W, H);
 
+      // الشريط العلوي الديناميكي (أزرق نيلي للولد / وردي دافئ للبنت)
       const topH = 128;
       ctx.fillStyle = theme.topBar;
       ctx.fillRect(0, 0, W, topH);
-      ctx.fillStyle = theme.trimGold;
-      ctx.fillRect(0, topH, W, 10);
+      ctx.fillStyle = theme.accent;
+      ctx.fillRect(0, topH, W, 6);
 
-      const botH = 40;
-      ctx.fillStyle = theme.trimGold;
-      ctx.fillRect(0, H - botH - 10, W, 10);
+      // الشريط السفلي النظيف بدون أي ترقيم
+      const botH = 34;
+      ctx.fillStyle = theme.accent;
+      ctx.fillRect(0, H - botH - 6, W, 6);
       ctx.fillStyle = theme.bottomBar;
       ctx.fillRect(0, H - botH, W, botH);
 
       ctx.direction = "rtl";
+
+      // 1) خانة عنوان البطاقة (بطاقة تلميذ / بطاقة تلميذة) في المنتصف
+      const titleBoxW = 290;
+      const titleBoxH = 48;
+      const titleBoxX = (W - titleBoxW) / 2;
+      const titleBoxY = 14;
+      drawRoundRect(ctx, titleBoxX, titleBoxY, titleBoxW, titleBoxH, 12);
       ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.accent;
+      ctx.stroke();
+
+      ctx.fillStyle = theme.topBar;
       ctx.textAlign = "center";
-      ctx.font = "800 38px 'Tajawal', sans-serif";
-      ctx.fillText(theme.title, W / 2, 54);
+      ctx.font = "800 30px 'Tajawal', sans-serif";
+      ctx.fillText(theme.title, W / 2, titleBoxY + 34);
 
-      ctx.textAlign = "right";
+      // 2) خانة "المدرسة:" متبوعة بخانة اسم المدرسة بالأسود
+      const schoolRowY = 72;
+      const schoolLabelW = 136;
+      const schoolLabelX = W - 24 - schoolLabelW;
+      drawRoundRect(ctx, schoolLabelX, schoolRowY, schoolLabelW, 44, 10);
+      ctx.fillStyle = theme.softBg;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.softBorder;
+      ctx.stroke();
+
+      ctx.fillStyle = theme.labelColor;
+      ctx.textAlign = "center";
+      ctx.font = "800 24px 'Tajawal', sans-serif";
+      ctx.fillText("المدرسة:", schoolLabelX + schoolLabelW / 2, schoolRowY + 31);
+
+      const schoolValX = 24;
+      const schoolValW = schoolLabelX - 10 - schoolValX;
+      drawRoundRect(ctx, schoolValX, schoolRowY, schoolValW, 44, 10);
       ctx.fillStyle = "#ffffff";
-      ctx.font = "700 30px 'Tajawal', sans-serif";
-      ctx.fillText("المدرسة:", W - 26, 106);
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.softBorder;
+      ctx.stroke();
 
-      if (acc.schoolName) {
-        const labelW = ctx.measureText("المدرسة: ").width;
-        ctx.fillStyle = "#0f172a";
-        ctx.font = "800 30px 'Tajawal', sans-serif";
-        ctx.fillText(acc.schoolName, W - 36 - labelW, 106);
-      }
+      ctx.fillStyle = "#0f172a";
+      ctx.textAlign = "right";
+      ctx.font = "800 25px 'Tajawal', sans-serif";
+      ctx.fillText(acc.schoolName || (acc.schoolNum ? `مدرسة ${acc.schoolNum}` : "—"), schoolValX + schoolValW - 18, schoolRowY + 31);
 
-      const bodyTop = topH + 10;
-      const bodyH = H - botH - 10 - bodyTop;
-      const colW = W / 3;
+      // منطقة الوسط البيضاء: 3 أعمدة واضحة
+      const bodyTop = topH + 6;
+      const bodyH = H - botH - 6 - bodyTop;
+      const colLeftW = 285;
+      const colMidW = 306;
+      const colRightW = W - colLeftW - colMidW;
 
-      const leftCenterX = colW * 0.5;
-      const photoW = 246;
-      const photoH = 242;
+      // === العمود الأيسر: صورة التلميذ + خانة إمضاء ولي الأمر الأب وتحتها الإمضاء ===
+      const leftCenterX = colLeftW / 2;
+      const photoW = 228;
+      const photoH = 236;
       const photoX = leftCenterX - photoW / 2;
-      const photoY = bodyTop + 18;
+      const photoY = bodyTop + 20;
 
-      ctx.fillStyle = theme.softPanel;
-      ctx.fillRect(photoX, photoY, photoW, photoH);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
+      ctx.fillStyle = theme.softBg;
+      ctx.fill();
       const photoImg = await loadImageElement(acc.photoUrl);
       if (photoImg) {
         drawImageCover(ctx, photoImg, photoX, photoY, photoW, photoH);
       } else {
         ctx.fillStyle = "#64748b";
         ctx.textAlign = "center";
-        ctx.font = "700 28px 'Tajawal', sans-serif";
-        ctx.fillText("صورة هنا", leftCenterX, photoY + photoH / 2 + 10);
+        ctx.font = "700 24px 'Tajawal', sans-serif";
+        ctx.fillText("لا توجد صورة", leftCenterX, photoY + photoH / 2 + 8);
       }
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(photoX, photoY, photoW, photoH);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
+      ctx.strokeStyle = theme.topBar;
+      ctx.lineWidth = 3;
+      ctx.stroke();
 
-      const sigImg = await loadImageElement(acc.fatherSignatureUrl);
-      if (sigImg) {
-        drawImageContain(ctx, sigImg, leftCenterX - 110, photoY + photoH + 6, 220, 56);
-      }
+      // خانة إمضاء ولي الأمر الأب
+      const sigBoxX = leftCenterX - 118;
+      const sigBoxW = 236;
+      const sigLabelY = photoY + photoH + 14;
+      const sigLabelH = 38;
+      drawRoundRect(ctx, sigBoxX, sigLabelY, sigBoxW, sigLabelH, 9);
+      ctx.fillStyle = "#fef2f2";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fca5a5";
+      ctx.stroke();
 
       ctx.fillStyle = theme.signatureRed;
       ctx.textAlign = "center";
-      ctx.font = "800 26px 'Tajawal', sans-serif";
-      ctx.fillText(acc.fatherSignatureLabel || "إمضاء ولي الأمر الأب", leftCenterX, photoY + photoH + (sigImg ? 88 : 48));
+      ctx.font = "800 20px 'Tajawal', sans-serif";
+      ctx.fillText(acc.fatherSignatureLabel || "إمضاء ولي الأمر الأب", leftCenterX, sigLabelY + 26);
 
-      const midRightX = colW * 2 - 18;
+      // خانة صورة الإمضاء تحت العنوان مباشرة
+      const sigImgY = sigLabelY + sigLabelH + 8;
+      const sigImgH = bodyTop + bodyH - sigImgY - 16;
+      drawRoundRect(ctx, sigBoxX, sigImgY, sigBoxW, sigImgH, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.stroke();
+
+      const sigImg = await loadImageElement(acc.fatherSignatureUrl);
+      if (sigImg) {
+        drawImageContain(ctx, sigImg, sigBoxX + 10, sigImgY + 6, sigBoxW - 20, sigImgH - 12);
+      } else {
+        ctx.fillStyle = "#94a3b8";
+        ctx.textAlign = "center";
+        ctx.font = "700 18px 'Tajawal', sans-serif";
+        ctx.fillText("لا يوجد إمضاء", leftCenterX, sigImgY + sigImgH / 2 + 6);
+      }
+
+      // === العمود الأوسط: خانة الاسم + خانة اللقب (واضحة ومريحة للعين) ===
+      const midX = colLeftW + 16;
+      const midBoxW = colMidW - 32;
+
+      // خانة "الاسم:" + قيمة الاسم بالأسود
+      const firstLabelY = bodyTop + 58;
+      drawRoundRect(ctx, midX, firstLabelY, midBoxW, 38, 9);
+      ctx.fillStyle = theme.softBg;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.softBorder;
+      ctx.stroke();
+
+      ctx.fillStyle = theme.labelColor;
       ctx.textAlign = "right";
+      ctx.font = "800 23px 'Tajawal', sans-serif";
+      ctx.fillText("الاسم:", midX + midBoxW - 14, firstLabelY + 27);
 
+      const firstValY = firstLabelY + 46;
+      drawRoundRect(ctx, midX, firstValY, midBoxW, 66, 12);
       ctx.fillStyle = "#ffffff";
-      ctx.font = "700 30px 'Tajawal', sans-serif";
-      ctx.fillText("الاسم:", midRightX, bodyTop + 86);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = theme.topBar;
+      ctx.stroke();
 
       ctx.fillStyle = "#0f172a";
-      ctx.font = "800 36px 'Tajawal', sans-serif";
-      ctx.fillText(acc.firstName || acc.name, midRightX, bodyTop + 132);
+      ctx.textAlign = "right";
+      ctx.font = "800 32px 'Tajawal', sans-serif";
+      ctx.fillText(acc.firstName || acc.name, midX + midBoxW - 16, firstValY + 45);
 
+      // خانة "اللقب:" + قيمة اللقب بالأسود
+      const lastLabelY = firstValY + 94;
+      drawRoundRect(ctx, midX, lastLabelY, midBoxW, 38, 9);
+      ctx.fillStyle = theme.softBg;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = theme.softBorder;
+      ctx.stroke();
+
+      ctx.fillStyle = theme.labelColor;
+      ctx.textAlign = "right";
+      ctx.font = "800 23px 'Tajawal', sans-serif";
+      ctx.fillText("اللقب:", midX + midBoxW - 14, lastLabelY + 27);
+
+      const lastValY = lastLabelY + 46;
+      drawRoundRect(ctx, midX, lastValY, midBoxW, 66, 12);
       ctx.fillStyle = "#ffffff";
-      ctx.font = "700 30px 'Tajawal', sans-serif";
-      ctx.fillText("اللقب:", midRightX, bodyTop + 214);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = theme.topBar;
+      ctx.stroke();
 
       ctx.fillStyle = "#0f172a";
-      ctx.font = "800 36px 'Tajawal', sans-serif";
-      ctx.fillText(acc.lastName || "", midRightX, bodyTop + 260);
+      ctx.textAlign = "right";
+      ctx.font = "800 32px 'Tajawal', sans-serif";
+      ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
-      const rightCenterX = colW * 2.5;
-      const qrBoxSize = Math.min(colW - 22, bodyH - 22);
+      // === العمود الأيمن: كود QR كبير جداً لقراءة فورية بالماسح ===
+      const rightStartX = colLeftW + colMidW;
+      const rightCenterX = rightStartX + colRightW / 2;
+      const qrBoxSize = Math.min(colRightW - 26, bodyH - 26);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const qrBoxY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
-      const quietPad = 14;
+      const quietPad = 10;
 
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
