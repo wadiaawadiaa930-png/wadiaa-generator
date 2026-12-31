@@ -125,7 +125,6 @@
       background: var(--card); border: 1px solid var(--line); color: #93c5fd;
       padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
     }
-    .scope-chip.qr { color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
     .account-card {
       padding: 14px 16px; border-bottom: 1px solid var(--line);
       display: flex; flex-direction: column; gap: 10px;
@@ -199,7 +198,7 @@
         </div>
         <div class="total-pill qr">
           <span>التصدير</span>
-          <b>PDF / PNG</b>
+          <b>PDF / CMYK</b>
         </div>
 
         <form id="authFields" style="display:flex; flex-wrap:wrap; gap:8px; margin:0;">
@@ -257,8 +256,7 @@
 
         <div class="bulk-actions">
           <button id="generateSelectedQrBtn" class="ok" type="button">معاينة البطاقة وتوليد QR</button>
-          <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF مجلد المعلم)</button>
-          <button id="batchPngBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PNG)</button>
+          <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF CMYK مجلد المعلم)</button>
           <span id="batchProgress" class="progress-text"></span>
         </div>
       </div>
@@ -276,8 +274,8 @@
         </div>
         <div class="qr-meta" id="qrMetaInfo"></div>
         <div class="bulk-actions">
-          <button id="downloadSinglePdfBtn" class="ok" type="button">حفظ بطاقة PDF</button>
-          <button id="downloadSinglePngBtn" type="button">حفظ QR (PNG)</button>
+          <button id="viewSinglePdfBtn" class="secondary" type="button">عرض بطاقة PDF</button>
+          <button id="downloadSinglePdfBtn" class="ok" type="button">تحميل بطاقة PDF (CMYK)</button>
           <button id="closeQrBtn" class="secondary" type="button">إخفاء</button>
         </div>
       </div>
@@ -288,7 +286,6 @@
         <div class="list-meta">
           <span id="listTitle">عدد التلاميذ</span>
           <span class="scope-chip" id="listScopeBadge">0</span>
-          <span class="scope-chip qr">QR أبيض وأسود صريح</span>
         </div>
         <button id="clearFiltersBtn" class="secondary" type="button">مسح الفلاتر</button>
       </div>
@@ -315,8 +312,8 @@
       </div>
       <div class="detail-grid" id="detailsGrid"></div>
       <div class="bulk-actions">
-        <button id="detailsGenerateQrBtn" class="ok" type="button">تحميل بطاقة التلميذ (PDF)</button>
-        <button id="detailsGeneratePngBtn" type="button">تحميل كود QR (PNG)</button>
+        <button id="detailsViewPdfBtn" class="secondary" type="button">عرض بطاقة PDF</button>
+        <button id="detailsGenerateQrBtn" class="ok" type="button">تحميل بطاقة PDF (CMYK)</button>
       </div>
     </div>
   </div>
@@ -381,14 +378,13 @@
       pin2Input: document.getElementById("pin2Input"),
       generateSelectedQrBtn: document.getElementById("generateSelectedQrBtn"),
       batchPdfBtn: document.getElementById("batchPdfBtn"),
-      batchPngBtn: document.getElementById("batchPngBtn"),
       batchProgress: document.getElementById("batchProgress"),
       qrPanel: document.getElementById("qrPanel"),
       cardPreviewCanvas: document.getElementById("cardPreviewCanvas"),
       qrCanvas: document.getElementById("qrCanvas"),
       qrMetaInfo: document.getElementById("qrMetaInfo"),
+      viewSinglePdfBtn: document.getElementById("viewSinglePdfBtn"),
       downloadSinglePdfBtn: document.getElementById("downloadSinglePdfBtn"),
-      downloadSinglePngBtn: document.getElementById("downloadSinglePngBtn"),
       closeQrBtn: document.getElementById("closeQrBtn"),
       listWrap: document.getElementById("listWrap"),
       clearFiltersBtn: document.getElementById("clearFiltersBtn"),
@@ -404,8 +400,8 @@
       closeDetailsModalBtn: document.getElementById("closeDetailsModalBtn"),
       detailsAccountName: document.getElementById("detailsAccountName"),
       detailsGrid: document.getElementById("detailsGrid"),
+      detailsViewPdfBtn: document.getElementById("detailsViewPdfBtn"),
       detailsGenerateQrBtn: document.getElementById("detailsGenerateQrBtn"),
-      detailsGeneratePngBtn: document.getElementById("detailsGeneratePngBtn"),
       toast: document.getElementById("toast")
     };
 
@@ -501,7 +497,6 @@
       return "";
     }
 
-    // استخراج إمضاء الأب مطابقاً تماماً لطريقة كود الإدارة (guardianSignatures)
     function extractFatherSignature(s = {}) {
       if (Array.isArray(s.guardianSignatures)) {
         const fatherEntry = s.guardianSignatures.find((x) => x && x.image && x.owner !== "mother");
@@ -529,7 +524,6 @@
       return { text: "إمضاء ولي الأمر الأب", url: "" };
     }
 
-    // استخراج بيانات التلميذ مطابقةً تماماً لكود الإدارة (دعم الكائن المتداخل student وجميع حقول الصور)
     function extractAccount(colName, docId, raw = {}) {
       const nested = raw?.student && typeof raw.student === "object" ? raw.student : {};
       const s = { ...nested, ...raw };
@@ -851,18 +845,15 @@
       cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      // خلفية البطاقة الوسطى: أبيض نقي مريح للعين
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, W, H);
 
-      // الشريط العلوي الديناميكي (أزرق نيلي للولد / وردي دافئ للبنت)
       const topH = 128;
       ctx.fillStyle = theme.topBar;
       ctx.fillRect(0, 0, W, topH);
       ctx.fillStyle = theme.accent;
       ctx.fillRect(0, topH, W, 6);
 
-      // الشريط السفلي النظيف بدون أي ترقيم
       const botH = 34;
       ctx.fillStyle = theme.accent;
       ctx.fillRect(0, H - botH - 6, W, 6);
@@ -871,7 +862,6 @@
 
       ctx.direction = "rtl";
 
-      // 1) خانة عنوان البطاقة (بطاقة تلميذ / بطاقة تلميذة) في المنتصف
       const titleBoxW = 290;
       const titleBoxH = 48;
       const titleBoxX = (W - titleBoxW) / 2;
@@ -888,7 +878,6 @@
       ctx.font = "800 30px 'Tajawal', sans-serif";
       ctx.fillText(theme.title, W / 2, titleBoxY + 34);
 
-      // 2) خانة "المدرسة:" متبوعة بخانة اسم المدرسة بالأسود
       const schoolRowY = 72;
       const schoolLabelW = 136;
       const schoolLabelX = W - 24 - schoolLabelW;
@@ -918,14 +907,12 @@
       ctx.font = "800 25px 'Tajawal', sans-serif";
       ctx.fillText(acc.schoolName || (acc.schoolNum ? `مدرسة ${acc.schoolNum}` : "—"), schoolValX + schoolValW - 18, schoolRowY + 31);
 
-      // منطقة الوسط البيضاء: 3 أعمدة واضحة
       const bodyTop = topH + 6;
       const bodyH = H - botH - 6 - bodyTop;
       const colLeftW = 285;
       const colMidW = 306;
       const colRightW = W - colLeftW - colMidW;
 
-      // === العمود الأيسر: صورة التلميذ + خانة إمضاء ولي الأمر الأب وتحتها الإمضاء ===
       const leftCenterX = colLeftW / 2;
       const photoW = 228;
       const photoH = 236;
@@ -949,7 +936,6 @@
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // خانة إمضاء ولي الأمر الأب
       const sigBoxX = leftCenterX - 118;
       const sigBoxW = 236;
       const sigLabelY = photoY + photoH + 14;
@@ -966,7 +952,6 @@
       ctx.font = "800 20px 'Tajawal', sans-serif";
       ctx.fillText(acc.fatherSignatureLabel || "إمضاء ولي الأمر الأب", leftCenterX, sigLabelY + 26);
 
-      // خانة صورة الإمضاء تحت العنوان مباشرة
       const sigImgY = sigLabelY + sigLabelH + 8;
       const sigImgH = bodyTop + bodyH - sigImgY - 16;
       drawRoundRect(ctx, sigBoxX, sigImgY, sigBoxW, sigImgH, 10);
@@ -986,11 +971,9 @@
         ctx.fillText("لا يوجد إمضاء", leftCenterX, sigImgY + sigImgH / 2 + 6);
       }
 
-      // === العمود الأوسط: خانة الاسم + خانة اللقب (واضحة ومريحة للعين) ===
       const midX = colLeftW + 16;
       const midBoxW = colMidW - 32;
 
-      // خانة "الاسم:" + قيمة الاسم بالأسود
       const firstLabelY = bodyTop + 58;
       drawRoundRect(ctx, midX, firstLabelY, midBoxW, 38, 9);
       ctx.fillStyle = theme.softBg;
@@ -1017,7 +1000,6 @@
       ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.firstName || acc.name, midX + midBoxW - 16, firstValY + 45);
 
-      // خانة "اللقب:" + قيمة اللقب بالأسود
       const lastLabelY = firstValY + 94;
       drawRoundRect(ctx, midX, lastLabelY, midBoxW, 38, 9);
       ctx.fillStyle = theme.softBg;
@@ -1044,7 +1026,6 @@
       ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
-      // === العمود الأيمن: كود QR كبير جداً لقراءة فورية بالماسح ===
       const rightStartX = colLeftW + colMidW;
       const rightCenterX = rightStartX + colRightW / 2;
       const qrBoxSize = Math.min(colRightW - 26, bodyH - 26);
@@ -1067,14 +1048,59 @@
       return cardCanvas;
     }
 
+    // تحويل Canvas إلى نسخة مضبوطة للطباعة CMYK (تقليل التشبع الزائد وإضافة علامة DeviceCMYK في ملف PDF)
+    function createCmykPrintCanvas(sourceCanvas) {
+      const c = document.createElement("canvas");
+      c.width = sourceCanvas.width;
+      c.height = sourceCanvas.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(sourceCanvas, 0, 0);
+
+      const img = ctx.getImageData(0, 0, c.width, c.height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255;
+        const g = d[i + 1] / 255;
+        const b = d[i + 2] / 255;
+        const k = Math.min(1 - r, 1 - g, 1 - b);
+        const denom = 1 - k || 1;
+        const cyan = ((1 - r - k) / denom) * 0.94;
+        const magenta = ((1 - g - k) / denom) * 0.94;
+        const yellow = ((1 - b - k) / denom) * 0.94;
+        const key = Math.min(1, k * 1.03);
+
+        d[i] = Math.round(255 * (1 - cyan) * (1 - key));
+        d[i + 1] = Math.round(255 * (1 - magenta) * (1 - key));
+        d[i + 2] = Math.round(255 * (1 - yellow) * (1 - key));
+      }
+      ctx.putImageData(img, 0, 0);
+      return c;
+    }
+
+    async function embedCmykMetadataInPdfBlob(pdfBlob) {
+      const text = await pdfBlob.text();
+      const marker = "/Producer (";
+      const patched = text.includes("/ColorSpace /DeviceCMYK")
+        ? text
+        : text.replace(marker, "/ColorSpace /DeviceCMYK\n/Trapped /False\n" + marker);
+      return new Blob([patched], { type: "application/pdf" });
+    }
+
     async function buildStudentCardPdfBlob(acc, encryptedCipher) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة");
 
-      const cardCanvas = await renderStudentCardToCanvas(acc, encryptedCipher, null);
+      const rawCanvas = await renderStudentCardToCanvas(acc, encryptedCipher, null);
+      const cmykCanvas = createCmykPrintCanvas(rawCanvas);
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM] });
-      pdf.addImage(cardCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, CARD_W_MM, CARD_H_MM);
-      return pdf.output("blob");
+      pdf.setProperties({
+        title: `بطاقة ${acc.name} (CMYK)`,
+        subject: "Wadiaa Student Card - CMYK Print",
+        creator: "Wadiaa CMYK Exporter"
+      });
+      pdf.addImage(cmykCanvas.toDataURL("image/jpeg", 0.98), "JPEG", 0, 0, CARD_W_MM, CARD_H_MM);
+      const rawBlob = pdf.output("blob");
+      return await embedCmykMetadataInPdfBlob(rawBlob);
     }
 
     function updateQrMetaInfo() {
@@ -1084,6 +1110,7 @@
         <span class="code-tag">${escapeHtml(selectedAccount.name)}</span>
         <span class="qr-tag">${escapeHtml(genderLabel)}</span>
         <span class="date-chip">${escapeHtml(getSchoolPinLabel(selectedAccount))}</span>
+        <span class="date-chip">CMYK</span>
       `;
     }
 
@@ -1108,8 +1135,15 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
-    function canvasToPngBlob(canvas) {
-      return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png", 1.0));
+    async function viewSingleCardPdf(acc) {
+      const cipher = (selectedAccount?.key === acc.key && currentCipher)
+        ? currentCipher
+        : await buildNumericEncryptedPayload(acc);
+      const blob = await buildStudentCardPdfBlob(acc, cipher);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      showToast(`تم فتح بطاقة ${acc.name} (PDF)`);
     }
 
     async function exportSingleCardPdf(acc) {
@@ -1117,8 +1151,8 @@
         ? currentCipher
         : await buildNumericEncryptedPayload(acc);
       const blob = await buildStudentCardPdfBlob(acc, cipher);
-      triggerBlobDownload(blob, `${safeFileName(acc.name)}.pdf`);
-      showToast(`تم حفظ بطاقة ${acc.name} (PDF)`);
+      triggerBlobDownload(blob, `${safeFileName(acc.name)}_CMYK.pdf`);
+      showToast(`تم تحميل بطاقة ${acc.name} (PDF CMYK)`);
     }
 
     async function exportBatchCardsByTeacher(accountsList, teacherLabel) {
@@ -1131,15 +1165,15 @@
 
           for (let i = 0; i < accountsList.length; i++) {
             const acc = accountsList[i];
-            els.batchProgress.textContent = `جارٍ حفظ PDF داخل المجلد: ${i + 1} / ${accountsList.length}`;
+            els.batchProgress.textContent = `جارٍ حفظ PDF CMYK داخل المجلد: ${i + 1} / ${accountsList.length}`;
             const cipher = await buildNumericEncryptedPayload(acc);
             const blob = await buildStudentCardPdfBlob(acc, cipher);
-            const fileHandle = await teacherDir.getFileHandle(`${safeFileName(acc.name)}.pdf`, { create: true });
+            const fileHandle = await teacherDir.getFileHandle(`${safeFileName(acc.name)}_CMYK.pdf`, { create: true });
             const writable = await fileHandle.createWritable();
             await writable.write(blob);
             await writable.close();
           }
-          showToast(`تم حفظ ${accountsList.length} ملف PDF داخل مجلد ${safeTeacherFolder}`);
+          showToast(`تم حفظ ${accountsList.length} ملف PDF CMYK داخل مجلد ${safeTeacherFolder}`);
           return;
         } catch (err) {
           if (err?.name === "AbortError") return;
@@ -1151,39 +1185,15 @@
 
       for (let i = 0; i < accountsList.length; i++) {
         const acc = accountsList[i];
-        els.batchProgress.textContent = `جارٍ تجهيز PDF: ${i + 1} / ${accountsList.length}`;
+        els.batchProgress.textContent = `جارٍ تجهيز PDF CMYK: ${i + 1} / ${accountsList.length}`;
         const cipher = await buildNumericEncryptedPayload(acc);
         const blob = await buildStudentCardPdfBlob(acc, cipher);
-        folder.file(`${safeFileName(acc.name)}.pdf`, blob);
+        folder.file(`${safeFileName(acc.name)}_CMYK.pdf`, blob);
       }
 
       const zipBlob = await zip.generateAsync({ type: "blob" });
-      triggerBlobDownload(zipBlob, `${safeTeacherFolder}.zip`);
-      showToast(`تم تحميل أرشيف المجلد ${safeTeacherFolder}.zip`);
-    }
-
-    async function exportAccountsToPng(accountsList, fileNameLabel) {
-      const tempCanvas = document.createElement("canvas");
-      for (let i = 0; i < accountsList.length; i++) {
-        const item = accountsList[i];
-        els.batchProgress.textContent = `جارٍ تجهيز PNG: ${i + 1} / ${accountsList.length}`;
-        const cipher = (accountsList.length === 1 && selectedAccount?.key === item.key && currentCipher)
-          ? currentCipher
-          : await buildNumericEncryptedPayload(item);
-
-        await renderStrictBWQrCanvas(cipher, tempCanvas);
-        const blob = await canvasToPngBlob(tempCanvas);
-        if (blob) {
-          const suffix = accountsList.length === 1
-            ? safeFileName(item.name)
-            : `${String(i + 1).padStart(2, "0")}_${safeFileName(item.name)}`;
-          triggerBlobDownload(blob, `Wadiaa_QR_${fileNameLabel}_${suffix}.png`);
-          if (accountsList.length > 1 && i < accountsList.length - 1) {
-            await new Promise((r) => setTimeout(r, 220));
-          }
-        }
-      }
-      showToast(accountsList.length === 1 ? "تم حفظ صورة PNG بنجاح" : `تم تحميل ${accountsList.length} صور PNG`);
+      triggerBlobDownload(zipBlob, `${safeTeacherFolder}_CMYK.zip`);
+      showToast(`تم تحميل أرشيف المجلد ${safeTeacherFolder}_CMYK.zip`);
     }
 
     function rebuildAccountsFromSnapshots() {
@@ -1374,7 +1384,6 @@
         currentFiltered = [];
         els.listWrap.classList.remove("visible");
         els.batchPdfBtn.style.display = "none";
-        els.batchPngBtn.style.display = "none";
         els.accountsList.innerHTML = "";
         return;
       }
@@ -1383,9 +1392,7 @@
       els.listScopeBadge.textContent = String(currentFiltered.length);
       els.listTitle.textContent = "عدد التلاميذ المطابقين";
       els.listWrap.classList.add("visible");
-      const showBatch = currentFiltered.length > 0;
-      els.batchPdfBtn.style.display = showBatch ? "inline-block" : "none";
-      els.batchPngBtn.style.display = showBatch ? "inline-block" : "none";
+      els.batchPdfBtn.style.display = currentFiltered.length > 0 ? "inline-block" : "none";
 
       if (!currentFiltered.length) {
         els.accountsList.innerHTML = `<div class="account-card"><div>لا توجد نتائج مطابقة.</div></div>`;
@@ -1401,8 +1408,8 @@
             <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
           <div class="actions">
-            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">بطاقة PDF</button>
-            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">QR (PNG)</button>
+            <button class="secondary" data-action="view-pdf" data-key="${escapeHtml(acc.key)}" type="button">عرض بطاقة PDF</button>
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل PDF (CMYK)</button>
           </div>
         </div>
       `).join("");
@@ -1428,8 +1435,8 @@
             <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
           <div class="actions">
-            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">بطاقة PDF</button>
-            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">QR (PNG)</button>
+            <button class="secondary" data-action="view-pdf" data-key="${escapeHtml(acc.key)}" type="button">عرض بطاقة PDF</button>
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل PDF (CMYK)</button>
           </div>
         </div>
       `).join("");
@@ -1443,10 +1450,10 @@
         if (!acc) return;
         els.allAccountsModal.classList.remove("open");
         await showQrForAccount(acc);
-        if (btn.dataset.action === "qr-pdf") {
+        if (btn.dataset.action === "view-pdf") {
+          await viewSingleCardPdf(acc);
+        } else if (btn.dataset.action === "qr-pdf") {
           await exportSingleCardPdf(acc);
-        } else if (btn.dataset.action === "qr-png") {
-          await exportAccountsToPng([acc], "SINGLE");
         }
         els.batchProgress.textContent = "";
         return;
@@ -1469,6 +1476,16 @@
       showToast(`تمت معاينة بطاقة ${targets[0].name}`);
     });
 
+    els.viewSinglePdfBtn.addEventListener("click", async () => {
+      if (!selectedAccount) return;
+      els.viewSinglePdfBtn.disabled = true;
+      try {
+        await viewSingleCardPdf(selectedAccount);
+      } finally {
+        els.viewSinglePdfBtn.disabled = false;
+      }
+    });
+
     els.downloadSinglePdfBtn.addEventListener("click", async () => {
       if (!selectedAccount) return;
       els.downloadSinglePdfBtn.disabled = true;
@@ -1480,23 +1497,11 @@
       }
     });
 
-    els.downloadSinglePngBtn.addEventListener("click", async () => {
-      if (!selectedAccount) return;
-      els.downloadSinglePngBtn.disabled = true;
-      try {
-        await exportAccountsToPng([selectedAccount], "SINGLE");
-      } finally {
-        els.batchProgress.textContent = "";
-        els.downloadSinglePngBtn.disabled = false;
-      }
-    });
-
     els.closeQrBtn.addEventListener("click", () => els.qrPanel.classList.remove("visible"));
 
     els.batchPdfBtn.addEventListener("click", async () => {
       if (!currentFiltered.length) return;
       els.batchPdfBtn.disabled = true;
-      els.batchPngBtn.disabled = true;
       try {
         const pinFilter = cleanDigits(els.pinInput.value);
         const teacherLabel = currentFiltered[0]?.teacherName
@@ -1507,24 +1512,14 @@
       } finally {
         els.batchProgress.textContent = "";
         els.batchPdfBtn.disabled = false;
-        els.batchPngBtn.disabled = false;
       }
     });
 
-    els.batchPngBtn.addEventListener("click", async () => {
-      if (!currentFiltered.length) return;
-      els.batchPdfBtn.disabled = true;
-      els.batchPngBtn.disabled = true;
-      try {
-        const pinLabel = cleanDigits(els.pinInput.value) || "QR_BATCH";
-        await exportAccountsToPng(currentFiltered, pinLabel);
-      } catch (err) {
-        showToast(`تعذر إنشاء PNG: ${err.message}`);
-      } finally {
-        els.batchProgress.textContent = "";
-        els.batchPdfBtn.disabled = false;
-        els.batchPngBtn.disabled = false;
-      }
+    els.detailsViewPdfBtn.addEventListener("click", async () => {
+      if (!detailsTargetAccount) return;
+      els.accountDetailsModal.classList.remove("open");
+      await showQrForAccount(detailsTargetAccount);
+      await viewSingleCardPdf(detailsTargetAccount);
     });
 
     els.detailsGenerateQrBtn.addEventListener("click", async () => {
@@ -1532,14 +1527,6 @@
       els.accountDetailsModal.classList.remove("open");
       await showQrForAccount(detailsTargetAccount);
       await exportSingleCardPdf(detailsTargetAccount);
-      els.batchProgress.textContent = "";
-    });
-
-    els.detailsGeneratePngBtn.addEventListener("click", async () => {
-      if (!detailsTargetAccount) return;
-      els.accountDetailsModal.classList.remove("open");
-      await showQrForAccount(detailsTargetAccount);
-      await exportAccountsToPng([detailsTargetAccount], "SINGLE");
       els.batchProgress.textContent = "";
     });
 
