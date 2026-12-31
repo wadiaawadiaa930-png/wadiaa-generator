@@ -449,33 +449,6 @@
       return "";
     }
 
-    function extractFatherSignature(s = {}) {
-      if (Array.isArray(s.guardianSignatures)) {
-        const fatherEntry = s.guardianSignatures.find((x) => x && x.image && x.owner !== "mother");
-        if (fatherEntry && fatherEntry.image) {
-          return { text: "إمضاء ولي الأمر الأب", url: String(fatherEntry.image).trim() };
-        }
-      }
-
-      const directUrl = String(
-        s.fatherSignatureUrl || s.fatherSignature || s.father_signature_url || s.father_signature || ""
-      ).trim();
-      if (directUrl) return { text: "إمضاء ولي الأمر الأب", url: directUrl };
-
-      if (s.father && typeof s.father === "object") {
-        const fSig = String(s.father.signatureUrl || s.father.signature || "").trim();
-        if (fSig) return { text: "إمضاء ولي الأمر الأب", url: fSig };
-      }
-
-      const relation = norm(s.guardianRelation || s.parentRelation || s.relation || s.guardianType || "");
-      if (["father", "dad", "الأب", "الاب", "أب", "اب"].includes(relation)) {
-        const relSig = String(s.parentSignatureUrl || s.parentSignature || s.guardianSignature || "").trim();
-        if (relSig) return { text: "إمضاء ولي الأمر الأب", url: relSig };
-      }
-
-      return { text: "إمضاء ولي الأمر الأب", url: "" };
-    }
-
     function extractAccount(colName, docId, raw = {}) {
       const nested = raw?.student && typeof raw.student === "object" ? raw.student : {};
       const s = { ...nested, ...raw };
@@ -495,8 +468,6 @@
         nested.studentPhoto || nested.photoUrl || nested.photo || ""
       ).trim();
 
-      const fatherSig = extractFatherSignature(s);
-
       return {
         key: `${colName}:${docId}`,
         colName,
@@ -509,8 +480,6 @@
         schoolName: resolveSchoolName(s, schoolNum),
         teacherName: String(s.teacherName || s.teacher_name || s.teacher || ""),
         photoUrl: studentPhoto,
-        fatherSignatureLabel: fatherSig.text,
-        fatherSignatureUrl: fatherSig.url,
         email: normalizeEmail(s.guardianEmail || s.parentEmail || s.email || ""),
         section: String(s.classNum || s.section || s.gradeLevel || s.level || s.grade || ""),
         createdAt: s.createdAt ?? s.created_at ?? null,
@@ -711,17 +680,6 @@
       ctx.restore();
     }
 
-    function drawImageContain(ctx, img, x, y, w, h) {
-      const iw = img.naturalWidth || img.width || 1;
-      const ih = img.naturalHeight || img.height || 1;
-      const scale = Math.min(w / iw, h / ih);
-      const dw = iw * scale;
-      const dh = ih * scale;
-      const dx = x + (w - dw) / 2;
-      const dy = y + (h - dh) / 2;
-      ctx.drawImage(img, dx, dy, dw, dh);
-    }
-
     function getGenderTheme(gender) {
       return gender === "female"
         ? {
@@ -732,8 +690,7 @@
             softBg: "#fdf2f8",
             softBorder: "#f9a8d4",
             labelColor: "#831843",
-            bracket: "#be185d",
-            signatureRed: "#dc2626"
+            bracket: "#be185d"
           }
         : {
             title: "بطاقة تلميذ",
@@ -743,14 +700,13 @@
             softBg: "#eff6ff",
             softBorder: "#bfdbfe",
             labelColor: "#1e3a8a",
-            bracket: "#153670",
-            signatureRed: "#dc2626"
+            bracket: "#153670"
           };
     }
 
     function drawQrCornerBrackets(ctx, x, y, size, color) {
       const arm = Math.round(size * 0.22);
-      const pad = 8;
+      const pad = 10;
       const bx = x - pad;
       const by = y - pad;
       const bs = size + pad * 2;
@@ -801,7 +757,6 @@
       cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      // خلفية بيضاء كاملة وقص المحتوى داخل منحنيات بطاقة PVC
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, W, H);
 
@@ -873,17 +828,19 @@
 
       const bodyTop = topH + 6;
       const bodyH = H - botH - 6 - bodyTop;
-      const colLeftW = 285;
-      const colMidW = 306;
+
+      // توزيع الأعمدة: توسيع العمود الأيسر بعد حذف الإمضاء، وإزاحة كود QR قليلاً إلى اليسار لإظهار الزوايا القائمة بوضوح على اليمين
+      const colLeftW = 300;
+      const colMidW = 316;
       const colRightW = W - colLeftW - colMidW;
 
       const leftCenterX = colLeftW / 2;
-      const photoW = 228;
-      const photoH = 236;
+      const photoW = 248;
+      const photoH = bodyH - 44;
       const photoX = leftCenterX - photoW / 2;
-      const photoY = bodyTop + 20;
+      const photoY = bodyTop + 22;
 
-      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 16);
       ctx.fillStyle = theme.softBg;
       ctx.fill();
       const photoImg = await loadImageElement(acc.photoUrl);
@@ -895,48 +852,13 @@
         ctx.font = "700 24px 'Tajawal', sans-serif";
         ctx.fillText("لا توجد صورة", leftCenterX, photoY + photoH / 2 + 8);
       }
-      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 16);
       ctx.strokeStyle = theme.topBar;
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      const sigBoxX = leftCenterX - 118;
-      const sigBoxW = 236;
-      const sigLabelY = photoY + photoH + 14;
-      const sigLabelH = 38;
-      drawRoundRect(ctx, sigBoxX, sigLabelY, sigBoxW, sigLabelH, 9);
-      ctx.fillStyle = "#fef2f2";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#fca5a5";
-      ctx.stroke();
-
-      ctx.fillStyle = theme.signatureRed;
-      ctx.textAlign = "center";
-      ctx.font = "800 20px 'Tajawal', sans-serif";
-      ctx.fillText(acc.fatherSignatureLabel || "إمضاء ولي الأمر الأب", leftCenterX, sigLabelY + 26);
-
-      const sigImgY = sigLabelY + sigLabelH + 8;
-      const sigImgH = bodyTop + bodyH - sigImgY - 16;
-      drawRoundRect(ctx, sigBoxX, sigImgY, sigBoxW, sigImgH, 10);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.stroke();
-
-      const sigImg = await loadImageElement(acc.fatherSignatureUrl);
-      if (sigImg) {
-        drawImageContain(ctx, sigImg, sigBoxX + 10, sigImgY + 6, sigBoxW - 20, sigImgH - 12);
-      } else {
-        ctx.fillStyle = "#94a3b8";
-        ctx.textAlign = "center";
-        ctx.font = "700 18px 'Tajawal', sans-serif";
-        ctx.fillText("لا يوجد إمضاء", leftCenterX, sigImgY + sigImgH / 2 + 6);
-      }
-
-      const midX = colLeftW + 16;
-      const midBoxW = colMidW - 32;
+      const midX = colLeftW + 14;
+      const midBoxW = colMidW - 28;
 
       const firstLabelY = bodyTop + 58;
       drawRoundRect(ctx, midX, firstLabelY, midBoxW, 38, 9);
@@ -991,8 +913,9 @@
       ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
       const rightStartX = colLeftW + colMidW;
-      const rightCenterX = rightStartX + colRightW / 2;
-      const qrBoxSize = Math.min(colRightW - 26, bodyH - 26);
+      const qrShiftLeft = 22;
+      const rightCenterX = rightStartX + colRightW / 2 - qrShiftLeft;
+      const qrBoxSize = Math.min(colRightW - 32, bodyH - 36);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const qrBoxY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
       const quietPad = 10;
@@ -1011,7 +934,6 @@
 
       ctx.restore();
 
-      // خط متواصل خارجي منحني بنفس لون زوايا كود QR جاهز للطباعة على بطاقات PVC
       ctx.save();
       drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34);
       ctx.strokeStyle = theme.bracket;
@@ -1061,7 +983,6 @@
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة");
 
-      // الانتظار الكامل حتى يكتمل رسم البطاقة والخطوط والصور وكود QR
       const rawCanvas = await renderStudentCardToCanvas(acc, encryptedCipher, null);
       await waitForPaintCycle();
 
@@ -1167,21 +1088,10 @@
 
         for (const [docId, data] of docsMap.entries()) {
           if (!isStudentRecord(data)) continue;
+          if (isSignatureCol) continue;
           const uid = String(data.uid || data.userId || data.ownerId || docId);
           const acc = extractAccount(colName, docId, { ...data, uid });
           const prev = merged.get(uid);
-
-          if (isSignatureCol) {
-            if (prev) {
-              const rel = norm(data.relation || data.guardianRelation || data.type || "");
-              const sigUrl = String(data.fatherSignatureUrl || data.signatureUrl || data.signature || data.photoUrl || "").trim();
-              if ((!rel || rel.includes("father") || rel.includes("أب") || rel.includes("اب")) && sigUrl) {
-                prev.fatherSignatureUrl = sigUrl;
-                prev.fatherSignatureLabel = "إمضاء ولي الأمر الأب";
-              }
-            }
-            continue;
-          }
 
           const schoolNum = (isPrimaryStudents ? acc.schoolNum : "") || prev?.schoolNum || acc.schoolNum || "";
           const schoolName =
@@ -1202,8 +1112,6 @@
             schoolName,
             teacherName: (isPrimaryStudents && acc.teacherName) ? acc.teacherName : (prev?.teacherName || acc.teacherName || ""),
             photoUrl: (isPrimaryStudents && acc.photoUrl) ? acc.photoUrl : (prev?.photoUrl || acc.photoUrl || ""),
-            fatherSignatureLabel: acc.fatherSignatureLabel || prev?.fatherSignatureLabel || "إمضاء ولي الأمر الأب",
-            fatherSignatureUrl: (isPrimaryStudents && acc.fatherSignatureUrl) ? acc.fatherSignatureUrl : (prev?.fatherSignatureUrl || acc.fatherSignatureUrl || ""),
             section: (isPrimaryStudents && acc.section) ? acc.section : (prev?.section || acc.section || ""),
             schoolNum,
             teacherPin: (isPrimaryStudents && acc.teacherPin) ? acc.teacherPin : (prev?.teacherPin || acc.teacherPin || ""),
@@ -1443,15 +1351,12 @@
       els.smartExportBtn.disabled = true;
       try {
         if (f.studentQ) {
-          // عند كتابة رقم التلميذ: تحميل ملف باسم التلميذ
           await showCardInApp(currentFiltered[0]);
           await exportSingleCardPdf(currentFiltered[0]);
         } else if (f.pinQ) {
-          // عند كتابة رقم PIN: تحميل مجلد باسم المعلم
           const teacherLabel = currentFiltered[0]?.teacherName || `المعلم_PIN_${cleanDigits(f.pinQ)}`;
           await exportFolderAsPdfBatch(currentFiltered, teacherLabel);
         } else if (f.schoolQ) {
-          // عند كتابة رقم المدرسة: تحميل مجلد رئيسي باسم المدرسة
           const schoolLabel = currentFiltered[0]?.schoolName || `المدرسة_${cleanDigits(f.schoolQ)}`;
           await exportFolderAsPdfBatch(currentFiltered, schoolLabel);
         } else {
