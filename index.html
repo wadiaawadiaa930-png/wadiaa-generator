@@ -594,7 +594,6 @@
       return bytesToDigits(packed);
     }
 
-    // كود QR أبيض وأسود صريح يملأ المربع بالكامل دون هوامش أو نصوص تحته
     async function renderStrictBWQrCanvas(numericCipher, targetCanvas) {
       return new Promise((resolve) => {
         const srcContainer = document.getElementById("qr-source");
@@ -680,7 +679,6 @@
           };
     }
 
-    // الحفاظ على تخطيط القالب الأصلي مع تعديل الألوان فقط ووضع الاسم واللقب بجوار الصورة
     async function buildStudentCardPdfBlob(acc, encryptedCipher) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة");
@@ -696,7 +694,6 @@
       cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      // خلفية هندسية رمادية مطابقة للقالب
       ctx.fillStyle = "#cbd5e1";
       ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = "rgba(255,255,255,0.16)";
@@ -705,13 +702,11 @@
       ctx.closePath();
       ctx.fill();
 
-      // السقف العلوي: العنوان الديناميكي + تحته "مدرسة <اسم المدرسة>"
       ctx.fillStyle = theme.topBar;
       ctx.fillRect(0, 0, W, 134);
       ctx.fillStyle = theme.trimGold;
       ctx.fillRect(0, 134, W, 10);
 
-      // الحافة السفلية حسب الجنس
       ctx.fillStyle = theme.trimGold;
       ctx.fillRect(0, H - 44, W, 10);
       ctx.fillStyle = theme.bottomBar;
@@ -727,7 +722,7 @@
       ctx.font = "700 32px 'Tajawal', sans-serif";
       ctx.fillText(schoolDisplay, W / 2, 109);
 
-      // إطار صورة التلميذ في اليسار (نفس موقع القالب)
+      // صورة التلميذ المجلوبة من مجموعة students في الإطار الأيسر
       const photoX = 36, photoY = 166, photoW = 212, photoH = 296;
       ctx.fillStyle = theme.softPanel;
       ctx.fillRect(photoX, photoY, photoW, photoH);
@@ -747,7 +742,7 @@
       ctx.lineWidth = 6;
       ctx.strokeRect(photoX, photoY, photoW, photoH);
 
-      // الاسم واللقب منظمان مباشرة بجوار الصورة (أعلى/محاذاة منطقة الصورة)
+      // الاسم واللقب منظمان مباشرة بجوار الصورة
       const infoX = 272, infoY = 166, infoW = 396, infoH = 296;
       ctx.fillStyle = "rgba(255,255,255,0.82)";
       ctx.fillRect(infoX, infoY, infoW, infoH);
@@ -774,7 +769,6 @@
       ctx.font = "800 44px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "", padR, infoY + 240);
 
-      // كود QR أبيض وأسود يملأ الزوايا اليمنى بالكامل دون أي نص تحته
       const qrSize = 274;
       const qrX = W - 36 - qrSize;
       const qrY = 177;
@@ -829,7 +823,6 @@
       showToast(`تم حفظ بطاقة ${acc.name} (PDF)`);
     }
 
-    // تصدير جماعي: مجلد باسم المعلم وبداخله ملف PDF لكل تلميذ باسمه ولقبه
     async function exportBatchCardsByTeacher(accountsList, teacherLabel) {
       const safeTeacherFolder = safeFileName(teacherLabel || auth.currentUser?.email || "المعلم");
 
@@ -897,32 +890,43 @@
 
     function rebuildAccountsFromSnapshots() {
       const merged = new Map();
-      for (const [colName, docsMap] of colSnapshots.entries()) {
+      const priorityCols = ["students", "student", "profiles", "parent_cards"];
+
+      for (const colName of priorityCols) {
+        const docsMap = colSnapshots.get(colName);
+        if (!docsMap) continue;
+        const isPrimaryStudents = colName === "students";
+
         for (const [docId, data] of docsMap.entries()) {
           if (!isStudentRecord(data)) continue;
           const uid = String(data.uid || data.userId || data.ownerId || docId);
           const acc = extractAccount(colName, docId, { ...data, uid });
           const prev = merged.get(uid);
-          const schoolNum = prev?.schoolNum || acc.schoolNum || "";
-          const schoolName = resolveSchoolName({ schoolName: prev?.schoolName || acc.schoolName }, schoolNum) || prev?.schoolName || acc.schoolName || "";
+          const schoolNum = (isPrimaryStudents ? acc.schoolNum : "") || prev?.schoolNum || acc.schoolNum || "";
+          const schoolName =
+            resolveSchoolName({ schoolName: (isPrimaryStudents ? acc.schoolName : "") || prev?.schoolName || acc.schoolName }, schoolNum) ||
+            (isPrimaryStudents ? acc.schoolName : "") ||
+            prev?.schoolName ||
+            acc.schoolName ||
+            "";
 
           merged.set(uid, {
+            ...prev,
             ...acc,
-            ...(prev || {}),
-            colName: prev?.colName || acc.colName,
-            name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
-            firstName: prev?.firstName || acc.firstName,
-            lastName: prev?.lastName || acc.lastName,
-            gender: acc.gender || prev?.gender || "male",
+            colName: prev?.colName === "students" ? "students" : acc.colName,
+            name: (isPrimaryStudents && acc.name) ? acc.name : (prev?.name && prev.name !== prev.uid ? prev.name : acc.name),
+            firstName: (isPrimaryStudents && acc.firstName) ? acc.firstName : (prev?.firstName || acc.firstName),
+            lastName: (isPrimaryStudents && acc.lastName) ? acc.lastName : (prev?.lastName || acc.lastName),
+            gender: (isPrimaryStudents && data.gender) ? acc.gender : (prev?.gender || acc.gender || "male"),
             schoolName,
-            teacherName: prev?.teacherName || acc.teacherName || "",
-            photoUrl: prev?.photoUrl || acc.photoUrl || "",
-            section: prev?.section || acc.section || "",
+            teacherName: (isPrimaryStudents && acc.teacherName) ? acc.teacherName : (prev?.teacherName || acc.teacherName || ""),
+            photoUrl: (isPrimaryStudents && acc.photoUrl) ? acc.photoUrl : (prev?.photoUrl || acc.photoUrl || ""),
+            section: (isPrimaryStudents && acc.section) ? acc.section : (prev?.section || acc.section || ""),
             schoolNum,
-            teacherPin: prev?.teacherPin || acc.teacherPin || "",
-            studentNum: prev?.studentNum || acc.studentNum || "",
-            pin2: prev?.pin2 || acc.pin2 || "",
-            email: prev?.email || acc.email || "",
+            teacherPin: (isPrimaryStudents && acc.teacherPin) ? acc.teacherPin : (prev?.teacherPin || acc.teacherPin || ""),
+            studentNum: (isPrimaryStudents && acc.studentNum) ? acc.studentNum : (prev?.studentNum || acc.studentNum || ""),
+            pin2: (isPrimaryStudents && acc.pin2) ? acc.pin2 : (prev?.pin2 || acc.pin2 || ""),
+            email: (isPrimaryStudents && acc.email) ? acc.email : (prev?.email || acc.email || ""),
             createdAt: prev?.createdAt || acc.createdAt
           });
         }
@@ -971,7 +975,7 @@
         snapshotUnsubs.push(unsub);
       });
 
-      const studentCols = ["student", "students", "profiles", "parent_cards"];
+      const studentCols = ["students", "student", "profiles", "parent_cards"];
       let firstLoadDone = false;
 
       studentCols.forEach((colName) => {
