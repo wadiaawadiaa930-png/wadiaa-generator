@@ -829,18 +829,18 @@
       const bodyTop = topH + 6;
       const bodyH = H - botH - 6 - bodyTop;
 
-      // توزيع الأعمدة: توسيع العمود الأيسر بعد حذف الإمضاء، وإزاحة كود QR قليلاً إلى اليسار لإظهار الزوايا القائمة بوضوح على اليمين
-      const colLeftW = 300;
-      const colMidW = 316;
+      // الصورة مربعة بحجمها الأصلي في العمود الأيسر
+      const colLeftW = 276;
+      const colMidW = 300;
       const colRightW = W - colLeftW - colMidW;
 
       const leftCenterX = colLeftW / 2;
-      const photoW = 248;
-      const photoH = bodyH - 44;
+      const photoW = 228;
+      const photoH = 236;
       const photoX = leftCenterX - photoW / 2;
-      const photoY = bodyTop + 22;
+      const photoY = bodyTop + Math.round((bodyH - photoH) / 2);
 
-      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 16);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
       ctx.fillStyle = theme.softBg;
       ctx.fill();
       const photoImg = await loadImageElement(acc.photoUrl);
@@ -852,13 +852,14 @@
         ctx.font = "700 24px 'Tajawal', sans-serif";
         ctx.fillText("لا توجد صورة", leftCenterX, photoY + photoH / 2 + 8);
       }
-      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 16);
+      drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
       ctx.strokeStyle = theme.topBar;
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      const midX = colLeftW + 14;
-      const midBoxW = colMidW - 28;
+      // إزاحة الاسم واللقب قليلاً نحو اليسار لفصلهما عن كود QR
+      const midX = colLeftW + 6;
+      const midBoxW = colMidW - 26;
 
       const firstLabelY = bodyTop + 58;
       drawRoundRect(ctx, midX, firstLabelY, midBoxW, 38, 9);
@@ -912,10 +913,11 @@
       ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
+      // كود QR مزاح قليلاً لليسار لإظهار الزوايا القائمة بوضوح على اليمين
       const rightStartX = colLeftW + colMidW;
-      const qrShiftLeft = 22;
+      const qrShiftLeft = 14;
       const rightCenterX = rightStartX + colRightW / 2 - qrShiftLeft;
-      const qrBoxSize = Math.min(colRightW - 32, bodyH - 36);
+      const qrBoxSize = Math.min(colRightW - 44, bodyH - 36);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const qrBoxY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
       const quietPad = 10;
