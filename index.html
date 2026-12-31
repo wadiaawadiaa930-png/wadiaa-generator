@@ -667,7 +667,8 @@
             bottomBar: "#9d174d",
             trimGold: "#f472b6",
             softPanel: "#fdf2f8",
-            softBorder: "#f9a8d4"
+            softBorder: "#f9a8d4",
+            bracket: "#9d174d"
           }
         : {
             title: "بطاقة تلميذ",
@@ -675,8 +676,50 @@
             bottomBar: "#0f294a",
             trimGold: "#d99b38",
             softPanel: "#eff6ff",
-            softBorder: "#93c5fd"
+            softBorder: "#93c5fd",
+            bracket: "#0f294a"
           };
+    }
+
+    function drawQrCornerBrackets(ctx, x, y, size, color) {
+      const arm = Math.round(size * 0.22);
+      const pad = 10;
+      const bx = x - pad;
+      const by = y - pad;
+      const bs = size + pad * 2;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 10;
+      ctx.lineCap = "square";
+
+      // أعلى يمين
+      ctx.beginPath();
+      ctx.moveTo(bx + bs - arm, by);
+      ctx.lineTo(bx + bs, by);
+      ctx.lineTo(bx + bs, by + arm);
+      ctx.stroke();
+
+      // أعلى يسار
+      ctx.beginPath();
+      ctx.moveTo(bx + arm, by);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx, by + arm);
+      ctx.stroke();
+
+      // أسفل يمين
+      ctx.beginPath();
+      ctx.moveTo(bx + bs, by + bs - arm);
+      ctx.lineTo(bx + bs, by + bs);
+      ctx.lineTo(bx + bs - arm, by + bs);
+      ctx.stroke();
+
+      // أسفل يسار
+      ctx.beginPath();
+      ctx.moveTo(bx, by + bs - arm);
+      ctx.lineTo(bx, by + bs);
+      ctx.lineTo(bx + arm, by + bs);
+      ctx.stroke();
+      ctx.restore();
     }
 
     async function buildStudentCardPdfBlob(acc, encryptedCipher) {
@@ -769,11 +812,22 @@
       ctx.font = "800 44px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "", padR, infoY + 240);
 
-      const qrSize = 274;
-      const qrX = W - 36 - qrSize;
-      const qrY = 177;
+      // كود QR كبير مع هامش أبيض (Quiet Zone) وزوايا تحديد لتسريع المسح
+      const qrBoxSize = 274;
+      const qrBoxX = W - 36 - qrBoxSize;
+      const qrBoxY = 177;
+      const quietPad = 14;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+      ctx.drawImage(
+        qrCanvas,
+        qrBoxX + quietPad,
+        qrBoxY + quietPad,
+        qrBoxSize - quietPad * 2,
+        qrBoxSize - quietPad * 2
+      );
+      drawQrCornerBrackets(ctx, qrBoxX, qrBoxY, qrBoxSize, theme.bracket);
 
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM] });
       pdf.addImage(cardCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, CARD_W_MM, CARD_H_MM);
