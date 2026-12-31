@@ -6,6 +6,7 @@
   <title>وديعة — مولد QR المشفر للتلاميذ</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -89,11 +90,11 @@
     .qr-panel.visible { display: block; }
     .qr-center-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
     .qr-frame {
-      background: #ffffff; border-radius: 16px; padding: 12px;
+      background: #ffffff; border-radius: 12px; padding: 0;
       border: 2px solid var(--line); display: flex; align-items: center; justify-content: center;
-      width: 380px; height: 380px; max-width: 92vw;
+      width: 380px; height: 380px; max-width: 92vw; overflow: hidden;
     }
-    .qr-frame canvas { width: 100%; height: 100%; aspect-ratio: 1 / 1; display: block; border-radius: 10px; }
+    .qr-frame canvas { width: 100%; height: 100%; aspect-ratio: 1 / 1; display: block; }
     .qr-meta {
       display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center;
       font-size: 13px; color: var(--muted);
@@ -245,7 +246,7 @@
 
         <div class="bulk-actions">
           <button id="generateSelectedQrBtn" class="ok" type="button">توليد QR الثابت للمطابق</button>
-          <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF)</button>
+          <button id="batchPdfBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PDF مجلد)</button>
           <button id="batchPngBtn" class="secondary" type="button" style="display:none;">تحميل الكل (PNG)</button>
           <span id="batchProgress" class="progress-text"></span>
         </div>
@@ -259,8 +260,8 @@
         </div>
         <div class="qr-meta" id="qrMetaInfo"></div>
         <div class="bulk-actions">
-          <button id="downloadSinglePdfBtn" class="ok" type="button">حفظ PDF</button>
-          <button id="downloadSinglePngBtn" type="button">حفظ PNG</button>
+          <button id="downloadSinglePdfBtn" class="ok" type="button">حفظ بطاقة PDF</button>
+          <button id="downloadSinglePngBtn" type="button">حفظ QR (PNG)</button>
           <button id="closeQrBtn" class="secondary" type="button">إخفاء</button>
         </div>
       </div>
@@ -271,7 +272,7 @@
         <div class="list-meta">
           <span id="listTitle">عدد التلاميذ</span>
           <span class="scope-chip" id="listScopeBadge">0</span>
-          <span class="scope-chip qr">QR سريع للماسح</span>
+          <span class="scope-chip qr">QR أبيض وأسود صريح</span>
         </div>
         <button id="clearFiltersBtn" class="secondary" type="button">مسح الفلاتر</button>
       </div>
@@ -298,8 +299,8 @@
       </div>
       <div class="detail-grid" id="detailsGrid"></div>
       <div class="bulk-actions">
-        <button id="detailsGenerateQrBtn" class="ok" type="button">تحميل كود QR الثابت (PDF)</button>
-        <button id="detailsGeneratePngBtn" type="button">تحميل كود QR الثابت (PNG)</button>
+        <button id="detailsGenerateQrBtn" class="ok" type="button">تحميل بطاقة التلميذ (PDF)</button>
+        <button id="detailsGeneratePngBtn" type="button">تحميل كود QR (PNG)</button>
       </div>
     </div>
   </div>
@@ -315,7 +316,7 @@
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, getDocs
+      getFirestore, collection, onSnapshot
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -331,8 +332,8 @@
     const AES_PASSPHRASE = "WADIAA_ULTRA_SECURE_2026_KEY";
     const AES_SALT = "WADIAA_SALT_V1";
     const NUMERIC_HEADER = "9";
-    const PVC_W_MM = 54;
-    const PVC_H_MM = 85.6;
+    const CARD_W_MM = 85.6;
+    const CARD_H_MM = 54;
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
@@ -395,8 +396,9 @@
     let currentFiltered = [];
     let selectedAccount = null;
     let currentCipher = "";
-    let isLoadingAccounts = false;
     let detailsTargetAccount = null;
+    let snapshotUnsubs = [];
+    const colSnapshots = new Map();
 
     const norm = (v) => String(v ?? "").trim().toLowerCase();
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
@@ -466,15 +468,27 @@
     }
 
     function extractAccount(colName, docId, d = {}) {
-      const fullName = [d.fullName, d.name, d.studentName, [d.firstName, d.lastName].filter(Boolean).join(" ")]
+      const firstName = String(d.firstName || d.prenom || "").trim();
+      const lastName = String(d.lastName || d.nom || "").trim();
+      const fullName = [d.fullName, d.name, d.studentName, [firstName, lastName].filter(Boolean).join(" ")]
         .find((v) => typeof v === "string" && v.trim()) || d.email || docId;
+
+      const rawGender = norm(d.gender || d.sex || d.genre || "");
+      const isFemale = ["female", "f", "أنثى", "انثى", "تلميذة", "girl"].includes(rawGender);
+
       return {
         key: `${colName}:${docId}`,
         colName,
         id: docId,
         uid: String(d.uid ?? d.userId ?? d.ownerId ?? docId),
         name: fullName.trim(),
-        email: normalizeEmail(d.guardianEmail || d.email || ""),
+        firstName: firstName || fullName.split(" ")[0] || "",
+        lastName: lastName || fullName.split(" ").slice(1).join(" ") || "",
+        gender: isFemale ? "female" : "male",
+        schoolName: String(d.schoolName || d.school_name || d.schoolTitle || ""),
+        teacherName: String(d.teacherName || d.teacher_name || d.teacher || ""),
+        photoUrl: String(d.photoUrl || d.photoURL || d.avatarUrl || d.imageUrl || d.photo || ""),
+        email: normalizeEmail(d.guardianEmail || d.parentEmail || d.email || ""),
         section: String(d.section || d.gradeLevel || d.level || ""),
         createdAt: d.createdAt ?? d.created_at ?? null,
         schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? ""),
@@ -529,9 +543,9 @@
 
     async function buildNumericEncryptedPayload(acc) {
       const email = normalizeEmail(acc.email || auth.currentUser?.email || "");
-      const school = cleanDigits(acc.schoolNum);
-      const pin1 = normalizePin(acc.teacherPin);
-      const stNum = normalizeStudentNo(acc.studentNum);
+      const school = cleanDigits(acc.schoolNum || els.schoolInput.value);
+      const pin1 = normalizePin(acc.teacherPin || els.pinInput.value);
+      const stNum = normalizeStudentNo(acc.studentNum || els.studentInput.value);
       const pin2 = normalizePin(els.pin2Input.value || acc.pin2);
       const stableId = String(acc.id || acc.uid || "").trim();
 
@@ -563,25 +577,15 @@
       return bytesToDigits(packed);
     }
 
-    function fitFontSize(ctx, text, maxWidth, startSize, minSize) {
-      let size = startSize;
-      while (size > minSize) {
-        ctx.font = `800 ${size}px 'Tajawal', 'Inter', sans-serif`;
-        if (ctx.measureText(text).width <= maxWidth) break;
-        size -= 1;
-      }
-      return size;
-    }
-
-    async function renderQrCanvas(numericCipher, fullName, targetCanvas) {
-      if (document.fonts?.ready) { try { await document.fonts.ready; } catch (_) {} }
+    // كود QR أبيض وأسود صريح يملأ المربع بالكامل دون أي هوامش أو نصوص تحته
+    async function renderStrictBWQrCanvas(numericCipher, targetCanvas) {
       return new Promise((resolve) => {
         const srcContainer = document.getElementById("qr-source");
         srcContainer.innerHTML = "";
         new QRCode(srcContainer, {
           text: numericCipher,
-          width: 840,
-          height: 840,
+          width: 900,
+          height: 900,
           colorDark: "#000000",
           colorLight: "#ffffff",
           correctLevel: QRCode.CorrectLevel.M
@@ -591,33 +595,27 @@
         const size = 900;
         canvas.width = size;
         canvas.height = size;
-        const ctx = canvas.getContext("2d");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
         const tryDraw = (attempt = 0) => {
           const srcCanvas = srcContainer.querySelector("canvas");
           const srcImg = srcContainer.querySelector("img");
           const ready = (srcCanvas && srcCanvas.width > 0) || (srcImg && srcImg.complete && srcImg.naturalWidth > 0);
           if (ready) {
-            ctx.save();
+            ctx.imageSmoothingEnabled = false;
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, size, size);
+            ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, 0, 0, size, size);
 
-            const qrSize = 740;
-            const qrX = (size - qrSize) / 2;
-            const qrY = 36;
-            ctx.imageSmoothingEnabled = false;
-            ctx.drawImage(srcCanvas && srcCanvas.width > 0 ? srcCanvas : srcImg, qrX, qrY, qrSize, qrSize);
-
-            const maxTextW = size - 64;
-            const fontSize = fitFontSize(ctx, fullName, maxTextW, 44, 24);
-            ctx.direction = "rtl";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillStyle = "#000000";
-            ctx.font = `800 ${fontSize}px 'Tajawal', 'Inter', sans-serif`;
-            ctx.fillText(fullName, size / 2, qrY + qrSize + 62, maxTextW);
-
-            ctx.restore();
+            const imgData = ctx.getImageData(0, 0, size, size);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+              const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              const v = lum < 128 ? 0 : 255;
+              d[i] = d[i + 1] = d[i + 2] = v;
+              d[i + 3] = 255;
+            }
+            ctx.putImageData(imgData, 0, 0);
             return resolve(canvas);
           }
           if (attempt < 30) setTimeout(() => tryDraw(attempt + 1), 35);
@@ -627,11 +625,116 @@
       });
     }
 
+    async function loadImageDataUrl(url) {
+      if (!url) return "";
+      if (url.startsWith("data:image/")) return url;
+      try {
+        const res = await fetch(url, { mode: "cors" });
+        if (!res.ok) return "";
+        const blob = await res.blob();
+        return await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(blob);
+        });
+      } catch (_) {
+        return "";
+      }
+    }
+
+    function getGenderTheme(gender) {
+      return gender === "female"
+        ? { title: "بطاقة تلميذة", headerBg: [219, 39, 119], softBg: [252, 231, 243], border: [244, 114, 182] }
+        : { title: "بطاقة تلميذ", headerBg: [29, 78, 216], softBg: [219, 234, 254], border: [96, 165, 250] };
+    }
+
+    // رسم بطاقة التلميذ كصورة عالية الدقة ثم وضعها في PDF (يحافظ على العربية والخطوط والألوان)
+    async function buildStudentCardPdfBlob(acc, encryptedCipher) {
+      const { jsPDF } = window.jspdf || {};
+      if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة");
+
+      const theme = getGenderTheme(acc.gender);
+      const qrCanvas = document.createElement("canvas");
+      await renderStrictBWQrCanvas(encryptedCipher, qrCanvas);
+
+      const cardCanvas = document.createElement("canvas");
+      cardCanvas.width = 1011;
+      cardCanvas.height = 638;
+      const ctx = cardCanvas.getContext("2d");
+
+      // خلفية البطاقة وتعديل الألوان فقط حسب الجنس
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillRect(0, 0, cardCanvas.width, cardCanvas.height);
+
+      // السقف العلوي: العنوان الديناميكي + اسم المدرسة تحته
+      ctx.fillStyle = `rgb(${theme.headerBg.join(",")})`;
+      ctx.fillRect(0, 0, cardCanvas.width, 132);
+      ctx.fillRect(0, cardCanvas.height - 26, cardCanvas.width, 26);
+
+      ctx.direction = "rtl";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 42px 'Tajawal', sans-serif";
+      ctx.fillText(theme.title, cardCanvas.width / 2, 54);
+
+      const schoolTitle = acc.schoolName || (acc.schoolNum ? `مدرسة رقم ${acc.schoolNum}` : "");
+      ctx.font = "700 32px 'Tajawal', sans-serif";
+      ctx.fillText(schoolTitle, cardCanvas.width / 2, 108);
+
+      // صورة التلميذ في الإطار الأيسر
+      const photoX = 42, photoY = 172, photoW = 210, photoH = 290;
+      ctx.fillStyle = `rgb(${theme.softBg.join(",")})`;
+      ctx.fillRect(photoX, photoY, photoW, photoH);
+      const photoDataUrl = await loadImageDataUrl(acc.photoUrl);
+      if (photoDataUrl) {
+        await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            ctx.drawImage(img, photoX, photoY, photoW, photoH);
+            resolve();
+          };
+          img.onerror = resolve;
+          img.src = photoDataUrl;
+        });
+      }
+      ctx.strokeStyle = `rgb(${theme.border.join(",")})`;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(photoX, photoY, photoW, photoH);
+
+      // الاسم واللقب في المنتصف على سطرين منفصلين
+      const centerX = cardCanvas.width / 2;
+      ctx.fillStyle = `rgb(${theme.softBg.join(",")})`;
+      ctx.fillRect(284, 210, 443, 216);
+      ctx.strokeRect(284, 210, 443, 216);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 56px 'Tajawal', sans-serif";
+      ctx.fillText(acc.firstName || acc.name, centerX, 295);
+      ctx.font = "700 52px 'Tajawal', sans-serif";
+      ctx.fillText(acc.lastName || "", centerX, 382);
+
+      // كود QR أبيض وأسود يملأ الخانة اليمنى بالكامل (بلا نصوص تحته)
+      const qrSize = 260;
+      const qrX = cardCanvas.width - 42 - qrSize;
+      const qrY = 187;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 5;
+      ctx.strokeRect(qrX, qrY, qrSize, qrSize);
+
+      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM] });
+      pdf.addImage(cardCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, CARD_W_MM, CARD_H_MM);
+      return pdf.output("blob");
+    }
+
     function updateQrMetaInfo() {
       if (!selectedAccount) return;
+      const genderLabel = selectedAccount.gender === "female" ? "تلميذة (روز)" : "تلميذ (أزرق)";
       els.qrMetaInfo.innerHTML = `
         <span class="code-tag">${escapeHtml(selectedAccount.name)}</span>
-        <span class="qr-tag">QR سريع للماسح</span>
+        <span class="qr-tag">${escapeHtml(genderLabel)}</span>
         <span class="date-chip">${escapeHtml(getSchoolPinLabel(selectedAccount))}</span>
       `;
     }
@@ -639,7 +742,7 @@
     async function showQrForAccount(acc) {
       selectedAccount = acc;
       currentCipher = await buildNumericEncryptedPayload(acc);
-      await renderQrCanvas(currentCipher, acc.name, els.qrCanvas);
+      await renderStrictBWQrCanvas(currentCipher, els.qrCanvas);
       updateQrMetaInfo();
       els.qrPanel.classList.add("visible");
       els.qrPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -657,53 +760,70 @@
     }
 
     function canvasToPngBlob(canvas) {
-      return new Promise((resolve) => {
-        canvas.toBlob((blob) => resolve(blob), "image/png", 1.0);
-      });
+      return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png", 1.0));
     }
 
-    async function exportAccountsToPdf(accountsList, fileNameLabel) {
-      const { jsPDF } = window.jspdf || {};
-      if (!jsPDF) return showToast("مكتبة PDF غير متوفرة");
+    async function exportSingleCardPdf(acc) {
+      const cipher = (selectedAccount?.key === acc.key && currentCipher)
+        ? currentCipher
+        : await buildNumericEncryptedPayload(acc);
+      const blob = await buildStudentCardPdfBlob(acc, cipher);
+      triggerBlobDownload(blob, `${safeFileName(acc.name)}.pdf`);
+      showToast(`تم حفظ بطاقة ${acc.name} (PDF)`);
+    }
 
-      const tempCanvas = document.createElement("canvas");
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [PVC_W_MM, PVC_H_MM] });
-      const pad = 2;
-      const side = PVC_W_MM - pad * 2;
-      const x = pad;
-      const y = (PVC_H_MM - side) / 2;
+    // تصدير جماعي: مجلد باسم المعلم وبداخله ملف PDF لكل تلميذ باسمه ولقبه
+    async function exportBatchCardsByTeacher(accountsList, teacherLabel) {
+      const safeTeacherFolder = safeFileName(teacherLabel || auth.currentUser?.email || "المعلم");
 
-      for (let i = 0; i < accountsList.length; i++) {
-        const item = accountsList[i];
-        els.batchProgress.textContent = `جارٍ تجهيز PDF: ${i + 1} / ${accountsList.length}`;
-        if (i > 0) pdf.addPage([PVC_W_MM, PVC_H_MM], "portrait");
-        pdf.setFillColor(255, 255, 255);
-        pdf.rect(0, 0, PVC_W_MM, PVC_H_MM, "F");
+      if (window.showDirectoryPicker) {
+        try {
+          const rootDir = await window.showDirectoryPicker({ mode: "readwrite" });
+          const teacherDir = await rootDir.getDirectoryHandle(safeTeacherFolder, { create: true });
 
-        const cipher = (accountsList.length === 1 && selectedAccount?.uid === item.uid && currentCipher)
-          ? currentCipher
-          : await buildNumericEncryptedPayload(item);
-
-        await renderQrCanvas(cipher, item.name, tempCanvas);
-        pdf.addImage(tempCanvas.toDataURL("image/png", 1.0), "PNG", x, y, side, side);
+          for (let i = 0; i < accountsList.length; i++) {
+            const acc = accountsList[i];
+            els.batchProgress.textContent = `جارٍ حفظ PDF داخل المجلد: ${i + 1} / ${accountsList.length}`;
+            const cipher = await buildNumericEncryptedPayload(acc);
+            const blob = await buildStudentCardPdfBlob(acc, cipher);
+            const fileHandle = await teacherDir.getFileHandle(`${safeFileName(acc.name)}.pdf`, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+          }
+          showToast(`تم حفظ ${accountsList.length} ملف PDF داخل مجلد ${safeTeacherFolder}`);
+          return;
+        } catch (err) {
+          if (err?.name === "AbortError") return;
+        }
       }
 
-      triggerBlobDownload(pdf.output("blob"), `Wadiaa_QR_${fileNameLabel}.pdf`);
-      showToast("تم حفظ ملف PDF بنجاح");
+      const zip = new window.JSZip();
+      const folder = zip.folder(safeTeacherFolder);
+
+      for (let i = 0; i < accountsList.length; i++) {
+        const acc = accountsList[i];
+        els.batchProgress.textContent = `جارٍ تجهيز PDF: ${i + 1} / ${accountsList.length}`;
+        const cipher = await buildNumericEncryptedPayload(acc);
+        const blob = await buildStudentCardPdfBlob(acc, cipher);
+        folder.file(`${safeFileName(acc.name)}.pdf`, blob);
+      }
+
+      const zipBlob = await zip.generateAsync({ type: "blob" });
+      triggerBlobDownload(zipBlob, `${safeTeacherFolder}.zip`);
+      showToast(`تم تحميل أرشيف المجلد ${safeTeacherFolder}.zip`);
     }
 
     async function exportAccountsToPng(accountsList, fileNameLabel) {
       const tempCanvas = document.createElement("canvas");
-
       for (let i = 0; i < accountsList.length; i++) {
         const item = accountsList[i];
         els.batchProgress.textContent = `جارٍ تجهيز PNG: ${i + 1} / ${accountsList.length}`;
-
-        const cipher = (accountsList.length === 1 && selectedAccount?.uid === item.uid && currentCipher)
+        const cipher = (accountsList.length === 1 && selectedAccount?.key === item.key && currentCipher)
           ? currentCipher
           : await buildNumericEncryptedPayload(item);
 
-        await renderQrCanvas(cipher, item.name, tempCanvas);
+        await renderStrictBWQrCanvas(cipher, tempCanvas);
         const blob = await canvasToPngBlob(tempCanvas);
         if (blob) {
           const suffix = accountsList.length === 1
@@ -715,53 +835,76 @@
           }
         }
       }
-
       showToast(accountsList.length === 1 ? "تم حفظ صورة PNG بنجاح" : `تم تحميل ${accountsList.length} صور PNG`);
     }
 
-    async function loadAllAccounts(notify = false) {
-      if (!auth.currentUser || isLoadingAccounts) return;
-      isLoadingAccounts = true;
-      try {
-        const merged = new Map();
-        const studentCols = ["student", "students", "profiles", "parent_cards"];
-        const snaps = await Promise.all(studentCols.map((c) => getDocs(collection(db, c)).catch(() => null)));
-
-        snaps.forEach((snap, idx) => {
-          if (!snap) return;
-          const colName = studentCols[idx];
-          snap.forEach((d) => {
-            const data = d.data() || {};
-            if (!isStudentRecord(data)) return;
-            const uid = String(data.uid || data.userId || data.ownerId || d.id);
-            const acc = extractAccount(colName, d.id, { ...data, uid });
-            const prev = merged.get(uid);
-            merged.set(uid, {
-              ...acc,
-              ...(prev || {}),
-              colName: prev?.colName || acc.colName,
-              name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
-              section: prev?.section || acc.section,
-              schoolNum: prev?.schoolNum || acc.schoolNum,
-              teacherPin: prev?.teacherPin || acc.teacherPin,
-              studentNum: prev?.studentNum || acc.studentNum,
-              pin2: prev?.pin2 || acc.pin2,
-              email: prev?.email || acc.email,
-              createdAt: prev?.createdAt || acc.createdAt
-            });
+    function rebuildAccountsFromSnapshots() {
+      const merged = new Map();
+      for (const [colName, docsMap] of colSnapshots.entries()) {
+        for (const [docId, data] of docsMap.entries()) {
+          if (!isStudentRecord(data)) continue;
+          const uid = String(data.uid || data.userId || data.ownerId || docId);
+          const acc = extractAccount(colName, docId, { ...data, uid });
+          const prev = merged.get(uid);
+          merged.set(uid, {
+            ...acc,
+            ...(prev || {}),
+            colName: prev?.colName || acc.colName,
+            name: prev?.name && prev.name !== prev.uid ? prev.name : acc.name,
+            firstName: prev?.firstName || acc.firstName,
+            lastName: prev?.lastName || acc.lastName,
+            gender: acc.gender || prev?.gender || "male",
+            schoolName: acc.schoolName || prev?.schoolName || "",
+            teacherName: acc.teacherName || prev?.teacherName || "",
+            photoUrl: acc.photoUrl || prev?.photoUrl || "",
+            section: acc.section || prev?.section || "",
+            schoolNum: acc.schoolNum || prev?.schoolNum || "",
+            teacherPin: acc.teacherPin || prev?.teacherPin || "",
+            studentNum: acc.studentNum || prev?.studentNum || "",
+            pin2: acc.pin2 || prev?.pin2 || "",
+            email: acc.email || prev?.email || "",
+            createdAt: prev?.createdAt || acc.createdAt
           });
-        });
-
-        allAccounts = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
-        els.totalAccountsCount.textContent = String(allAccounts.length);
-        renderAll();
-        renderAllAccountsModal();
-        if (notify) showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
-      } catch (err) {
-        showToast(`تعذر الجلب: ${err.message}`);
-      } finally {
-        isLoadingAccounts = false;
+        }
       }
+
+      allAccounts = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+      els.totalAccountsCount.textContent = String(allAccounts.length);
+      renderAll();
+      renderAllAccountsModal();
+
+      // تحديث الـ QR المعروض تلقائياً إذا تغيّر إيميل ولي الأمر أو بيانات التلميذ المحدد
+      if (selectedAccount) {
+        const updated = allAccounts.find((x) => x.key === selectedAccount.key || x.uid === selectedAccount.uid);
+        if (updated) showQrForAccount(updated);
+      }
+    }
+
+    function stopSnapshotListeners() {
+      snapshotUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+      snapshotUnsubs = [];
+      colSnapshots.clear();
+    }
+
+    function startSnapshotListeners(notify = false) {
+      if (!auth.currentUser) return;
+      stopSnapshotListeners();
+      const studentCols = ["student", "students", "profiles", "parent_cards"];
+      let firstLoadDone = false;
+
+      studentCols.forEach((colName) => {
+        const unsub = onSnapshot(collection(db, colName), (snap) => {
+          const docsMap = new Map();
+          snap.forEach((d) => docsMap.set(d.id, d.data() || {}));
+          colSnapshots.set(colName, docsMap);
+          rebuildAccountsFromSnapshots();
+          if (notify && !firstLoadDone) {
+            firstLoadDone = true;
+            showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
+          }
+        }, () => {});
+        snapshotUnsubs.push(unsub);
+      });
     }
 
     function getActiveFilters() {
@@ -799,13 +942,14 @@
       detailsTargetAccount = acc;
       els.detailsAccountName.textContent = acc.name;
       els.detailsGrid.innerHTML = `
-        <div class="detail-item"><span>رقم المدرسة</span><strong>${escapeHtml(acc.schoolNum || "—")}</strong></div>
+        <div class="detail-item"><span>الاسم</span><strong>${escapeHtml(acc.firstName || "—")}</strong></div>
+        <div class="detail-item"><span>اللقب</span><strong>${escapeHtml(acc.lastName || "—")}</strong></div>
+        <div class="detail-item"><span>الجنس</span><strong>${acc.gender === "female" ? "تلميذة (روز)" : "تلميذ (أزرق)"}</strong></div>
+        <div class="detail-item"><span>المدرسة</span><strong>${escapeHtml(acc.schoolName || acc.schoolNum || "—")}</strong></div>
         <div class="detail-item"><span>رقم PIN الأول</span><strong>${escapeHtml(acc.teacherPin || "—")}</strong></div>
         <div class="detail-item"><span>رقم التلميذ</span><strong>${escapeHtml(acc.studentNum || "—")}</strong></div>
         <div class="detail-item"><span>رقم PIN الثاني</span><strong>${escapeHtml(acc.pin2 || "—")}</strong></div>
-        <div class="detail-item"><span>المستوى الدراسي</span><strong>${escapeHtml(acc.section || "—")}</strong></div>
-        <div class="detail-item"><span>البريد الإلكتروني</span><strong>${escapeHtml(acc.email || "—")}</strong></div>
-        <div class="detail-item"><span>تاريخ الإنشاء</span><strong>${escapeHtml(formatDateOnly(acc.createdAt))}</strong></div>
+        <div class="detail-item"><span>بريد ولي الأمر</span><strong>${escapeHtml(acc.email || "—")}</strong></div>
       `;
       els.accountDetailsModal.classList.add("open");
     }
@@ -839,12 +983,12 @@
           <div class="account-top">
             <strong>${escapeHtml(acc.name)}</strong>
             <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
-            ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
+            <span class="date-chip">${acc.gender === "female" ? "تلميذة" : "تلميذ"}</span>
             <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
           <div class="actions">
-            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PDF)</button>
-            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PNG)</button>
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">بطاقة PDF</button>
+            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">QR (PNG)</button>
           </div>
         </div>
       `).join("");
@@ -866,12 +1010,12 @@
           <div class="account-top">
             <strong>${escapeHtml(acc.name)}</strong>
             <span class="code-tag">${escapeHtml(getSchoolPinLabel(acc))}</span>
-            ${acc.section ? `<span class="date-chip">${escapeHtml(acc.section)}</span>` : ""}
+            <span class="date-chip">${acc.gender === "female" ? "تلميذة" : "تلميذ"}</span>
             <span class="date-chip">إنشاء: ${escapeHtml(formatDateOnly(acc.createdAt))}</span>
           </div>
           <div class="actions">
-            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PDF)</button>
-            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">تحميل QR (PNG)</button>
+            <button class="ok" data-action="qr-pdf" data-key="${escapeHtml(acc.key)}" type="button">بطاقة PDF</button>
+            <button class="secondary" data-action="qr-png" data-key="${escapeHtml(acc.key)}" type="button">QR (PNG)</button>
           </div>
         </div>
       `).join("");
@@ -886,7 +1030,7 @@
         els.allAccountsModal.classList.remove("open");
         await showQrForAccount(acc);
         if (btn.dataset.action === "qr-pdf") {
-          await exportAccountsToPdf([acc], safeFileName(acc.name));
+          await exportSingleCardPdf(acc);
         } else if (btn.dataset.action === "qr-png") {
           await exportAccountsToPng([acc], "SINGLE");
         }
@@ -915,7 +1059,7 @@
       if (!selectedAccount) return;
       els.downloadSinglePdfBtn.disabled = true;
       try {
-        await exportAccountsToPdf([selectedAccount], safeFileName(selectedAccount.name));
+        await exportSingleCardPdf(selectedAccount);
       } finally {
         els.batchProgress.textContent = "";
         els.downloadSinglePdfBtn.disabled = false;
@@ -940,8 +1084,8 @@
       els.batchPdfBtn.disabled = true;
       els.batchPngBtn.disabled = true;
       try {
-        const pinLabel = cleanDigits(els.pinInput.value) || "QR_BATCH";
-        await exportAccountsToPdf(currentFiltered, pinLabel);
+        const teacherLabel = currentFiltered[0]?.teacherName || auth.currentUser?.email || "المعلم";
+        await exportBatchCardsByTeacher(currentFiltered, teacherLabel);
       } catch (err) {
         showToast(`تعذر إنشاء PDF: ${err.message}`);
       } finally {
@@ -971,7 +1115,7 @@
       if (!detailsTargetAccount) return;
       els.accountDetailsModal.classList.remove("open");
       await showQrForAccount(detailsTargetAccount);
-      await exportAccountsToPdf([detailsTargetAccount], safeFileName(detailsTargetAccount.name));
+      await exportSingleCardPdf(detailsTargetAccount);
       els.batchProgress.textContent = "";
     });
 
@@ -1000,7 +1144,13 @@
     els.gearMenu.addEventListener("click", (e) => e.stopPropagation());
 
     [els.nameSearchInput, els.schoolInput, els.pinInput, els.studentInput, els.pin2Input].forEach((inp) => {
-      inp.addEventListener("input", renderAll);
+      inp.addEventListener("input", async () => {
+        renderAll();
+        if (selectedAccount) {
+          currentCipher = await buildNumericEncryptedPayload(selectedAccount);
+          await renderStrictBWQrCanvas(currentCipher, els.qrCanvas);
+        }
+      });
     });
 
     els.clearFiltersBtn.addEventListener("click", () => {
@@ -1051,16 +1201,17 @@
 
     els.refreshBtn.addEventListener("click", () => {
       els.gearMenu.classList.remove("open");
-      loadAllAccounts(true);
+      startSnapshotListeners(true);
     });
 
-    onAuthStateChanged(auth, async (user) => {
+    onAuthStateChanged(auth, (user) => {
       if (user) {
         els.authFields.style.display = "none";
         els.gearWrap.style.display = "inline-flex";
         els.currentUserEmail.textContent = user.email || user.uid;
-        await loadAllAccounts(false);
+        startSnapshotListeners(false);
       } else {
+        stopSnapshotListeners();
         els.authFields.style.display = "flex";
         els.gearWrap.style.display = "none";
         els.gearMenu.classList.remove("open");
