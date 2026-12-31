@@ -399,6 +399,7 @@
     let detailsTargetAccount = null;
     let snapshotUnsubs = [];
     const colSnapshots = new Map();
+    const schoolDirectory = new Map();
 
     const norm = (v) => String(v ?? "").trim().toLowerCase();
     const cleanDigits = (v) => String(v || "").replace(/[^0-9]/g, "");
@@ -467,14 +468,30 @@
       return true;
     }
 
+    function resolveSchoolName(d = {}, schoolNum = "") {
+      const direct = String(d.schoolName || d.school_name || d.schoolTitle || d.institutionName || "").trim();
+      if (direct) return direct;
+      const keys = [
+        String(d.schoolId || d.school_id || "").trim(),
+        String(schoolNum || "").trim(),
+        cleanDigits(schoolNum),
+        String(parseInt(cleanDigits(schoolNum), 10) || "")
+      ].filter(Boolean);
+      for (const k of keys) {
+        if (schoolDirectory.has(k)) return schoolDirectory.get(k);
+      }
+      return "";
+    }
+
     function extractAccount(colName, docId, d = {}) {
-      const firstName = String(d.firstName || d.prenom || "").trim();
-      const lastName = String(d.lastName || d.nom || "").trim();
+      const firstName = String(d.firstName || d.prenom || d.first_name || "").trim();
+      const lastName = String(d.lastName || d.nom || d.last_name || "").trim();
       const fullName = [d.fullName, d.name, d.studentName, [firstName, lastName].filter(Boolean).join(" ")]
         .find((v) => typeof v === "string" && v.trim()) || d.email || docId;
 
       const rawGender = norm(d.gender || d.sex || d.genre || "");
       const isFemale = ["female", "f", "أنثى", "انثى", "تلميذة", "girl"].includes(rawGender);
+      const schoolNum = String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? "");
 
       return {
         key: `${colName}:${docId}`,
@@ -485,13 +502,13 @@
         firstName: firstName || fullName.split(" ")[0] || "",
         lastName: lastName || fullName.split(" ").slice(1).join(" ") || "",
         gender: isFemale ? "female" : "male",
-        schoolName: String(d.schoolName || d.school_name || d.schoolTitle || ""),
+        schoolName: resolveSchoolName(d, schoolNum),
         teacherName: String(d.teacherName || d.teacher_name || d.teacher || ""),
         photoUrl: String(d.photoUrl || d.photoURL || d.avatarUrl || d.imageUrl || d.photo || ""),
         email: normalizeEmail(d.guardianEmail || d.parentEmail || d.email || ""),
         section: String(d.section || d.gradeLevel || d.level || ""),
         createdAt: d.createdAt ?? d.created_at ?? null,
-        schoolNum: String(d.schoolNum ?? d.schoolNumber ?? d.school_id ?? d.school ?? ""),
+        schoolNum,
         teacherPin: String(d.teacherPin ?? d.pin ?? d.teacher_pin ?? ""),
         studentNum: String(d.studentNumber ?? d.studentNum ?? d.student_id ?? d.number ?? ""),
         pin2: String(d.pin2 ?? d.secondPin ?? d.pin_2 ?? d.second_pin ?? "")
@@ -504,7 +521,7 @@
       const st = String(acc.studentNum ?? "").trim();
       const p2 = String(acc.pin2 ?? "").trim();
       const parts = [
-        s && `مدرسة ${s}`,
+        acc.schoolName ? `مدرسة ${acc.schoolName}` : (s && `مدرسة ${s}`),
         p && `PIN1 ${p}`,
         st && `رقم ${st}`,
         p2 && `PIN2 ${p2}`
@@ -577,7 +594,7 @@
       return bytesToDigits(packed);
     }
 
-    // كود QR أبيض وأسود صريح يملأ المربع بالكامل دون أي هوامش أو نصوص تحته
+    // كود QR أبيض وأسود صريح يملأ المربع بالكامل دون هوامش أو نصوص تحته
     async function renderStrictBWQrCanvas(numericCipher, targetCanvas) {
       return new Promise((resolve) => {
         const srcContainer = document.getElementById("qr-source");
@@ -645,11 +662,25 @@
 
     function getGenderTheme(gender) {
       return gender === "female"
-        ? { title: "بطاقة تلميذة", headerBg: [219, 39, 119], softBg: [252, 231, 243], border: [244, 114, 182] }
-        : { title: "بطاقة تلميذ", headerBg: [29, 78, 216], softBg: [219, 234, 254], border: [96, 165, 250] };
+        ? {
+            title: "بطاقة تلميذة",
+            topBar: "#db2777",
+            bottomBar: "#9d174d",
+            trimGold: "#f472b6",
+            softPanel: "#fdf2f8",
+            softBorder: "#f9a8d4"
+          }
+        : {
+            title: "بطاقة تلميذ",
+            topBar: "#1d4ed8",
+            bottomBar: "#0f294a",
+            trimGold: "#d99b38",
+            softPanel: "#eff6ff",
+            softBorder: "#93c5fd"
+          };
     }
 
-    // رسم بطاقة التلميذ كصورة عالية الدقة ثم وضعها في PDF (يحافظ على العربية والخطوط والألوان)
+    // الحفاظ على تخطيط القالب الأصلي مع تعديل الألوان فقط ووضع الاسم واللقب بجوار الصورة
     async function buildStudentCardPdfBlob(acc, encryptedCipher) {
       const { jsPDF } = window.jspdf || {};
       if (!jsPDF) throw new Error("مكتبة PDF غير متوفرة");
@@ -658,33 +689,47 @@
       const qrCanvas = document.createElement("canvas");
       await renderStrictBWQrCanvas(encryptedCipher, qrCanvas);
 
+      const W = 1011;
+      const H = 638;
       const cardCanvas = document.createElement("canvas");
-      cardCanvas.width = 1011;
-      cardCanvas.height = 638;
+      cardCanvas.width = W;
+      cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      // خلفية البطاقة وتعديل الألوان فقط حسب الجنس
-      ctx.fillStyle = "#f1f5f9";
-      ctx.fillRect(0, 0, cardCanvas.width, cardCanvas.height);
+      // خلفية هندسية رمادية مطابقة للقالب
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(255,255,255,0.16)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(540, 0); ctx.lineTo(220, H); ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
 
-      // السقف العلوي: العنوان الديناميكي + اسم المدرسة تحته
-      ctx.fillStyle = `rgb(${theme.headerBg.join(",")})`;
-      ctx.fillRect(0, 0, cardCanvas.width, 132);
-      ctx.fillRect(0, cardCanvas.height - 26, cardCanvas.width, 26);
+      // السقف العلوي: العنوان الديناميكي + تحته "مدرسة <اسم المدرسة>"
+      ctx.fillStyle = theme.topBar;
+      ctx.fillRect(0, 0, W, 134);
+      ctx.fillStyle = theme.trimGold;
+      ctx.fillRect(0, 134, W, 10);
+
+      // الحافة السفلية حسب الجنس
+      ctx.fillStyle = theme.trimGold;
+      ctx.fillRect(0, H - 44, W, 10);
+      ctx.fillStyle = theme.bottomBar;
+      ctx.fillRect(0, H - 34, W, 34);
 
       ctx.direction = "rtl";
       ctx.textAlign = "center";
       ctx.fillStyle = "#ffffff";
-      ctx.font = "800 42px 'Tajawal', sans-serif";
-      ctx.fillText(theme.title, cardCanvas.width / 2, 54);
+      ctx.font = "800 44px 'Tajawal', sans-serif";
+      ctx.fillText(theme.title, W / 2, 54);
 
-      const schoolTitle = acc.schoolName || (acc.schoolNum ? `مدرسة رقم ${acc.schoolNum}` : "");
+      const schoolDisplay = acc.schoolName ? `مدرسة ${acc.schoolName}` : "";
       ctx.font = "700 32px 'Tajawal', sans-serif";
-      ctx.fillText(schoolTitle, cardCanvas.width / 2, 108);
+      ctx.fillText(schoolDisplay, W / 2, 109);
 
-      // صورة التلميذ في الإطار الأيسر
-      const photoX = 42, photoY = 172, photoW = 210, photoH = 290;
-      ctx.fillStyle = `rgb(${theme.softBg.join(",")})`;
+      // إطار صورة التلميذ في اليسار (نفس موقع القالب)
+      const photoX = 36, photoY = 166, photoW = 212, photoH = 296;
+      ctx.fillStyle = theme.softPanel;
       ctx.fillRect(photoX, photoY, photoW, photoH);
       const photoDataUrl = await loadImageDataUrl(acc.photoUrl);
       if (photoDataUrl) {
@@ -698,31 +743,43 @@
           img.src = photoDataUrl;
         });
       }
-      ctx.strokeStyle = `rgb(${theme.border.join(",")})`;
+      ctx.strokeStyle = theme.trimGold;
       ctx.lineWidth = 6;
       ctx.strokeRect(photoX, photoY, photoW, photoH);
 
-      // الاسم واللقب في المنتصف على سطرين منفصلين
-      const centerX = cardCanvas.width / 2;
-      ctx.fillStyle = `rgb(${theme.softBg.join(",")})`;
-      ctx.fillRect(284, 210, 443, 216);
-      ctx.strokeRect(284, 210, 443, 216);
+      // الاسم واللقب منظمان مباشرة بجوار الصورة (أعلى/محاذاة منطقة الصورة)
+      const infoX = 272, infoY = 166, infoW = 396, infoH = 296;
+      ctx.fillStyle = "rgba(255,255,255,0.82)";
+      ctx.fillRect(infoX, infoY, infoW, infoH);
+      ctx.strokeStyle = theme.softBorder;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(infoX, infoY, infoW, infoH);
+
+      ctx.textAlign = "right";
+      const padR = infoX + infoW - 24;
+
+      ctx.fillStyle = theme.topBar;
+      ctx.font = "800 28px 'Tajawal', sans-serif";
+      ctx.fillText("الاسم", padR, infoY + 52);
 
       ctx.fillStyle = "#0f172a";
-      ctx.font = "800 56px 'Tajawal', sans-serif";
-      ctx.fillText(acc.firstName || acc.name, centerX, 295);
-      ctx.font = "700 52px 'Tajawal', sans-serif";
-      ctx.fillText(acc.lastName || "", centerX, 382);
+      ctx.font = "800 44px 'Tajawal', sans-serif";
+      ctx.fillText(acc.firstName || acc.name, padR, infoY + 106);
 
-      // كود QR أبيض وأسود يملأ الخانة اليمنى بالكامل (بلا نصوص تحته)
-      const qrSize = 260;
-      const qrX = cardCanvas.width - 42 - qrSize;
-      const qrY = 187;
+      ctx.fillStyle = theme.topBar;
+      ctx.font = "800 28px 'Tajawal', sans-serif";
+      ctx.fillText("اللقب", padR, infoY + 186);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "800 44px 'Tajawal', sans-serif";
+      ctx.fillText(acc.lastName || "", padR, infoY + 240);
+
+      // كود QR أبيض وأسود يملأ الزوايا اليمنى بالكامل دون أي نص تحته
+      const qrSize = 274;
+      const qrX = W - 36 - qrSize;
+      const qrY = 177;
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 5;
-      ctx.strokeRect(qrX, qrY, qrSize, qrSize);
 
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM] });
       pdf.addImage(cardCanvas.toDataURL("image/png", 1.0), "PNG", 0, 0, CARD_W_MM, CARD_H_MM);
@@ -846,6 +903,9 @@
           const uid = String(data.uid || data.userId || data.ownerId || docId);
           const acc = extractAccount(colName, docId, { ...data, uid });
           const prev = merged.get(uid);
+          const schoolNum = prev?.schoolNum || acc.schoolNum || "";
+          const schoolName = resolveSchoolName({ schoolName: prev?.schoolName || acc.schoolName }, schoolNum) || prev?.schoolName || acc.schoolName || "";
+
           merged.set(uid, {
             ...acc,
             ...(prev || {}),
@@ -854,15 +914,15 @@
             firstName: prev?.firstName || acc.firstName,
             lastName: prev?.lastName || acc.lastName,
             gender: acc.gender || prev?.gender || "male",
-            schoolName: acc.schoolName || prev?.schoolName || "",
-            teacherName: acc.teacherName || prev?.teacherName || "",
-            photoUrl: acc.photoUrl || prev?.photoUrl || "",
-            section: acc.section || prev?.section || "",
-            schoolNum: acc.schoolNum || prev?.schoolNum || "",
-            teacherPin: acc.teacherPin || prev?.teacherPin || "",
-            studentNum: acc.studentNum || prev?.studentNum || "",
-            pin2: acc.pin2 || prev?.pin2 || "",
-            email: acc.email || prev?.email || "",
+            schoolName,
+            teacherName: prev?.teacherName || acc.teacherName || "",
+            photoUrl: prev?.photoUrl || acc.photoUrl || "",
+            section: prev?.section || acc.section || "",
+            schoolNum,
+            teacherPin: prev?.teacherPin || acc.teacherPin || "",
+            studentNum: prev?.studentNum || acc.studentNum || "",
+            pin2: prev?.pin2 || acc.pin2 || "",
+            email: prev?.email || acc.email || "",
             createdAt: prev?.createdAt || acc.createdAt
           });
         }
@@ -873,7 +933,6 @@
       renderAll();
       renderAllAccountsModal();
 
-      // تحديث الـ QR المعروض تلقائياً إذا تغيّر إيميل ولي الأمر أو بيانات التلميذ المحدد
       if (selectedAccount) {
         const updated = allAccounts.find((x) => x.key === selectedAccount.key || x.uid === selectedAccount.uid);
         if (updated) showQrForAccount(updated);
@@ -884,11 +943,34 @@
       snapshotUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
       snapshotUnsubs = [];
       colSnapshots.clear();
+      schoolDirectory.clear();
     }
 
     function startSnapshotListeners(notify = false) {
       if (!auth.currentUser) return;
       stopSnapshotListeners();
+
+      const schoolCols = ["schools", "school", "school_management", "institutions"];
+      schoolCols.forEach((colName) => {
+        const unsub = onSnapshot(collection(db, colName), (snap) => {
+          snap.forEach((d) => {
+            const data = d.data() || {};
+            const sName = String(data.name || data.schoolName || data.title || data.school_name || "").trim();
+            if (!sName) return;
+            [d.id, data.schoolId, data.school_id, data.schoolNum, data.schoolNumber, data.code]
+              .filter((k) => k !== undefined && k !== null && String(k).trim() !== "")
+              .forEach((k) => {
+                const raw = String(k).trim();
+                schoolDirectory.set(raw, sName);
+                const digits = cleanDigits(raw);
+                if (digits) schoolDirectory.set(digits, sName);
+              });
+          });
+          rebuildAccountsFromSnapshots();
+        }, () => {});
+        snapshotUnsubs.push(unsub);
+      });
+
       const studentCols = ["student", "students", "profiles", "parent_cards"];
       let firstLoadDone = false;
 
@@ -998,7 +1080,7 @@
       const q = norm(els.modalFilterInput.value);
       const list = allAccounts.filter((acc) => {
         if (!q) return true;
-        return [acc.name, acc.schoolNum, acc.teacherPin, acc.studentNum, acc.pin2, acc.section].some((v) => norm(v).includes(q));
+        return [acc.name, acc.schoolName, acc.schoolNum, acc.teacherPin, acc.studentNum, acc.pin2, acc.section].some((v) => norm(v).includes(q));
       });
       els.modalAllCount.textContent = String(list.length);
       if (!list.length) {
