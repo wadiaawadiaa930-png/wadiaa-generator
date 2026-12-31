@@ -96,7 +96,7 @@
     }
     .card-preview-frame canvas {
       width: 720px; max-width: 90vw; height: auto; aspect-ratio: 1011 / 638;
-      display: block; border-radius: 14px;
+      display: block; border-radius: 0;
     }
 
     .list-wrap {
@@ -757,13 +757,7 @@
       cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.save();
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34);
-      ctx.clip();
-
+      // بطاقة كاملة بدون حواف خارجية أو زوايا مقطوعة
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, W, H);
 
@@ -933,15 +927,6 @@
         qrBoxSize - quietPad * 2
       );
       drawQrCornerBrackets(ctx, qrBoxX, qrBoxY, qrBoxSize, theme.bracket);
-
-      ctx.restore();
-
-      ctx.save();
-      drawRoundRect(ctx, 6, 6, W - 12, H - 12, 34);
-      ctx.strokeStyle = theme.bracket;
-      ctx.lineWidth = 10;
-      ctx.stroke();
-      ctx.restore();
 
       return cardCanvas;
     }
