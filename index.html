@@ -773,6 +773,7 @@
       ctx.fillStyle = theme.accent;
       ctx.fillRect(0, topH, W, 6);
 
+      // شريط سفلي نظيف تماماً بدون أي أرقام أو نصوص
       const botH = 34;
       ctx.fillStyle = theme.accent;
       ctx.fillRect(0, H - botH - 6, W, 6);
@@ -833,7 +834,6 @@
       const colMidW = 300;
       const colRightW = W - colLeftW - colMidW;
 
-      // خط أفقي علوي موحد للصورة، خانة الاسم، وكود QR
       const rightStartX = colLeftW + colMidW;
       const qrShiftLeft = 14;
       const rightCenterX = rightStartX + colRightW / 2 - qrShiftLeft;
@@ -841,7 +841,6 @@
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const alignTopY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
 
-      // الصورة مربعة بحجمها الأصلي في نفس الخط العلوي مع كود QR
       const leftCenterX = colLeftW / 2;
       const photoW = 228;
       const photoH = 236;
@@ -865,7 +864,6 @@
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // خانة الاسم واللقب تبدأ من نفس الخط العلوي (alignTopY) ومزاحة لليسار عن كود QR
       const midX = colLeftW + 6;
       const midBoxW = colMidW - 26;
 
@@ -921,7 +919,6 @@
       ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
-      // كود QR على نفس الخط العلوي (alignTopY)
       const qrBoxY = alignTopY;
       const quietPad = 10;
 
