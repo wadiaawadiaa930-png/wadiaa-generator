@@ -97,7 +97,7 @@
       border: 2px solid var(--line); max-width: 100%;
     }
     .card-preview-frame canvas {
-      width: 640px; max-width: 88vw; height: auto; aspect-ratio: 1011 / 638;
+      width: 660px; max-width: 90vw; height: auto; aspect-ratio: 1011 / 638;
       display: block; border-radius: 8px;
     }
     .qr-frame {
@@ -507,9 +507,7 @@
       const directUrl = String(
         d.fatherSignatureUrl || d.fatherSignature || d.father_signature_url || d.father_signature || ""
       ).trim();
-      if (directUrl) {
-        return { text: "امضاء ولي امر الأب", url: directUrl };
-      }
+      if (directUrl) return { text: "امضاء ولي امر الأب", url: directUrl };
 
       if (d.father && typeof d.father === "object") {
         const fSig = String(d.father.signatureUrl || d.father.signature || "").trim();
@@ -800,40 +798,49 @@
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      const topH = 126;
+      const topH = 128;
       ctx.fillStyle = theme.topBar;
       ctx.fillRect(0, 0, W, topH);
       ctx.fillStyle = theme.trimGold;
       ctx.fillRect(0, topH, W, 10);
 
-      const botH = 44;
+      const botH = 40;
       ctx.fillStyle = theme.trimGold;
       ctx.fillRect(0, H - botH - 10, W, 10);
       ctx.fillStyle = theme.bottomBar;
       ctx.fillRect(0, H - botH, W, botH);
 
+      // عنوان البطاقة في المنتصف بالأبيض
       ctx.direction = "rtl";
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "center";
       ctx.font = "800 38px 'Tajawal', sans-serif";
       ctx.fillText(theme.title, W / 2, 54);
 
-      const schoolText = acc.schoolName ? `المدرسة: ${acc.schoolName}` : "المدرسة:";
+      // خانة المدرسة بالأبيض واسم المدرسة بالأسود
       ctx.textAlign = "right";
-      ctx.font = "700 32px 'Tajawal', sans-serif";
-      ctx.fillText(schoolText, W - 26, 106);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 30px 'Tajawal', sans-serif";
+      ctx.fillText("المدرسة:", W - 26, 106);
+
+      if (acc.schoolName) {
+        const labelW = ctx.measureText("المدرسة: ").width;
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "800 30px 'Tajawal', sans-serif";
+        ctx.fillText(acc.schoolName, W - 36 - labelW, 106);
+      }
 
       // تقسيم المنطقة الوسطى إلى 3 أثلاث متساوية (1/3 لكل جزء)
       const bodyTop = topH + 10;
       const bodyH = H - botH - 10 - bodyTop;
       const colW = W / 3;
 
-      // 1) الثلث الأيسر: الصورة + إمضاء ولي أمر الأب
+      // 1) الثلث الأيسر: صورة التلميذ + إمضاء الأب
       const leftCenterX = colW * 0.5;
-      const photoW = 240;
-      const photoH = 246;
+      const photoW = 246;
+      const photoH = 242;
       const photoX = leftCenterX - photoW / 2;
-      const photoY = bodyTop + 20;
+      const photoY = bodyTop + 18;
 
       ctx.fillStyle = theme.softPanel;
       ctx.fillRect(photoX, photoY, photoW, photoH);
@@ -841,7 +848,7 @@
       if (photoImg) {
         ctx.drawImage(photoImg, photoX, photoY, photoW, photoH);
       } else {
-        ctx.fillStyle = "#94a3b8";
+        ctx.fillStyle = "#64748b";
         ctx.textAlign = "center";
         ctx.font = "700 28px 'Tajawal', sans-serif";
         ctx.fillText("صورة هنا", leftCenterX, photoY + photoH / 2 + 10);
@@ -852,33 +859,37 @@
 
       const sigImg = await loadImageElement(acc.fatherSignatureUrl);
       if (sigImg) {
-        ctx.drawImage(sigImg, leftCenterX - 95, photoY + photoH + 6, 190, 56);
+        ctx.drawImage(sigImg, leftCenterX - 96, photoY + photoH + 6, 192, 54);
       }
 
       ctx.fillStyle = theme.signatureRed;
       ctx.textAlign = "center";
-      ctx.font = "800 27px 'Tajawal', sans-serif";
-      ctx.fillText(acc.fatherSignatureLabel || "امضاء ولي امر الأب", leftCenterX, photoY + photoH + (sigImg ? 88 : 48));
+      ctx.font = "800 26px 'Tajawal', sans-serif";
+      ctx.fillText(acc.fatherSignatureLabel || "امضاء ولي امر الأب", leftCenterX, photoY + photoH + (sigImg ? 86 : 48));
 
-      // 2) الثلث الأوسط: الاسم واللقب باللون الأبيض
-      const midX = colW;
+      // 2) الثلث الأوسط: خانة الاسم واللقب بالأبيض، والقيم بالأسود
+      const midRightX = colW * 2 - 18;
       ctx.textAlign = "right";
+
       ctx.fillStyle = "#ffffff";
       ctx.font = "700 30px 'Tajawal', sans-serif";
-      ctx.fillText("الاسم:", midX + colW - 18, bodyTop + 92);
+      ctx.fillText("الاسم:", midRightX, bodyTop + 86);
 
+      ctx.fillStyle = "#0f172a";
       ctx.font = "800 36px 'Tajawal', sans-serif";
-      ctx.fillText(acc.firstName || acc.name, midX + colW - 18, bodyTop + 138);
+      ctx.fillText(acc.firstName || acc.name, midRightX, bodyTop + 132);
 
+      ctx.fillStyle = "#ffffff";
       ctx.font = "700 30px 'Tajawal', sans-serif";
-      ctx.fillText("اللقب:", midX + colW - 18, bodyTop + 216);
+      ctx.fillText("اللقب:", midRightX, bodyTop + 214);
 
+      ctx.fillStyle = "#0f172a";
       ctx.font = "800 36px 'Tajawal', sans-serif";
-      ctx.fillText(acc.lastName || "", midX + colW - 18, bodyTop + 262);
+      ctx.fillText(acc.lastName || "", midRightX, bodyTop + 260);
 
-      // 3) الثلث الأيمن: QR كبير مع هامش أبيض وزوايا تحديد
+      // 3) الثلث الأيمن: QR كبير يشغل الثلث مع هامش أبيض وزوايا تحديد
       const rightCenterX = colW * 2.5;
-      const qrBoxSize = 304;
+      const qrBoxSize = Math.min(colW - 22, bodyH - 22);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const qrBoxY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
       const quietPad = 14;
@@ -1019,18 +1030,32 @@
 
     function rebuildAccountsFromSnapshots() {
       const merged = new Map();
-      const priorityCols = ["students", "student", "profiles", "parent_cards"];
+      const priorityCols = ["students", "student", "profiles", "parent_cards", "parent_of_student"];
 
       for (const colName of priorityCols) {
         const docsMap = colSnapshots.get(colName);
         if (!docsMap) continue;
         const isPrimaryStudents = colName === "students";
+        const isSignatureCol = colName === "parent_of_student";
 
         for (const [docId, data] of docsMap.entries()) {
           if (!isStudentRecord(data)) continue;
           const uid = String(data.uid || data.userId || data.ownerId || docId);
           const acc = extractAccount(colName, docId, { ...data, uid });
           const prev = merged.get(uid);
+
+          if (isSignatureCol) {
+            if (prev) {
+              const rel = norm(data.relation || data.guardianRelation || data.type || "");
+              const sigUrl = String(data.fatherSignatureUrl || data.signatureUrl || data.signature || data.photoUrl || "").trim();
+              if ((!rel || rel.includes("father") || rel.includes("أب") || rel.includes("اب")) && sigUrl) {
+                prev.fatherSignatureUrl = sigUrl;
+                prev.fatherSignatureLabel = "امضاء ولي امر الأب";
+              }
+            }
+            continue;
+          }
+
           const schoolNum = (isPrimaryStudents ? acc.schoolNum : "") || prev?.schoolNum || acc.schoolNum || "";
           const schoolName =
             resolveSchoolName({ schoolName: (isPrimaryStudents ? acc.schoolName : "") || prev?.schoolName || acc.schoolName }, schoolNum) ||
@@ -1106,7 +1131,7 @@
         snapshotUnsubs.push(unsub);
       });
 
-      const studentCols = ["students", "student", "profiles", "parent_cards"];
+      const studentCols = ["students", "student", "profiles", "parent_cards", "parent_of_student"];
       let firstLoadDone = false;
 
       studentCols.forEach((colName) => {
