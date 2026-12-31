@@ -415,6 +415,7 @@
     let currentCipher = "";
     let detailsTargetAccount = null;
     let snapshotUnsubs = [];
+    let permissionAlertShown = false;
     const colSnapshots = new Map();
     const schoolDirectory = new Map();
 
@@ -507,19 +508,19 @@
       const directUrl = String(
         d.fatherSignatureUrl || d.fatherSignature || d.father_signature_url || d.father_signature || ""
       ).trim();
-      if (directUrl) return { text: "امضاء ولي امر الأب", url: directUrl };
+      if (directUrl) return { text: "إمضاء ولي الأمر الأب", url: directUrl };
 
       if (d.father && typeof d.father === "object") {
         const fSig = String(d.father.signatureUrl || d.father.signature || "").trim();
-        if (fSig) return { text: "امضاء ولي امر الأب", url: fSig };
+        if (fSig) return { text: "إمضاء ولي الأمر الأب", url: fSig };
       }
 
       if (isFatherRelation) {
         const relSig = String(d.parentSignatureUrl || d.parentSignature || d.guardianSignature || "").trim();
-        if (relSig) return { text: "امضاء ولي امر الأب", url: relSig };
+        if (relSig) return { text: "إمضاء ولي الأمر الأب", url: relSig };
       }
 
-      return { text: "امضاء ولي امر الأب", url: "" };
+      return { text: "إمضاء ولي الأمر الأب", url: "" };
     }
 
     function extractAccount(colName, docId, d = {}) {
@@ -718,6 +719,33 @@
       });
     }
 
+    function drawImageCover(ctx, img, x, y, w, h) {
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const scale = Math.max(w / iw, h / ih);
+      const sw = w / scale;
+      const sh = h / scale;
+      const sx = (iw - sw) / 2;
+      const sy = (ih - sh) / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w, h);
+      ctx.clip();
+      ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+      ctx.restore();
+    }
+
+    function drawImageContain(ctx, img, x, y, w, h) {
+      const iw = img.naturalWidth || img.width || 1;
+      const ih = img.naturalHeight || img.height || 1;
+      const scale = Math.min(w / iw, h / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const dx = x + (w - dw) / 2;
+      const dy = y + (h - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
     function getGenderTheme(gender) {
       return gender === "female"
         ? {
@@ -810,14 +838,12 @@
       ctx.fillStyle = theme.bottomBar;
       ctx.fillRect(0, H - botH, W, botH);
 
-      // عنوان البطاقة في المنتصف بالأبيض
       ctx.direction = "rtl";
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "center";
       ctx.font = "800 38px 'Tajawal', sans-serif";
       ctx.fillText(theme.title, W / 2, 54);
 
-      // خانة المدرسة بالأبيض واسم المدرسة بالأسود
       ctx.textAlign = "right";
       ctx.fillStyle = "#ffffff";
       ctx.font = "700 30px 'Tajawal', sans-serif";
@@ -830,12 +856,10 @@
         ctx.fillText(acc.schoolName, W - 36 - labelW, 106);
       }
 
-      // تقسيم المنطقة الوسطى إلى 3 أثلاث متساوية (1/3 لكل جزء)
       const bodyTop = topH + 10;
       const bodyH = H - botH - 10 - bodyTop;
       const colW = W / 3;
 
-      // 1) الثلث الأيسر: صورة التلميذ + إمضاء الأب
       const leftCenterX = colW * 0.5;
       const photoW = 246;
       const photoH = 242;
@@ -846,7 +870,7 @@
       ctx.fillRect(photoX, photoY, photoW, photoH);
       const photoImg = await loadImageElement(acc.photoUrl);
       if (photoImg) {
-        ctx.drawImage(photoImg, photoX, photoY, photoW, photoH);
+        drawImageCover(ctx, photoImg, photoX, photoY, photoW, photoH);
       } else {
         ctx.fillStyle = "#64748b";
         ctx.textAlign = "center";
@@ -859,15 +883,14 @@
 
       const sigImg = await loadImageElement(acc.fatherSignatureUrl);
       if (sigImg) {
-        ctx.drawImage(sigImg, leftCenterX - 96, photoY + photoH + 6, 192, 54);
+        drawImageContain(ctx, sigImg, leftCenterX - 110, photoY + photoH + 6, 220, 56);
       }
 
       ctx.fillStyle = theme.signatureRed;
       ctx.textAlign = "center";
       ctx.font = "800 26px 'Tajawal', sans-serif";
-      ctx.fillText(acc.fatherSignatureLabel || "امضاء ولي امر الأب", leftCenterX, photoY + photoH + (sigImg ? 86 : 48));
+      ctx.fillText(acc.fatherSignatureLabel || "إمضاء ولي الأمر الأب", leftCenterX, photoY + photoH + (sigImg ? 88 : 48));
 
-      // 2) الثلث الأوسط: خانة الاسم واللقب بالأبيض، والقيم بالأسود
       const midRightX = colW * 2 - 18;
       ctx.textAlign = "right";
 
@@ -887,7 +910,6 @@
       ctx.font = "800 36px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "", midRightX, bodyTop + 260);
 
-      // 3) الثلث الأيمن: QR كبير يشغل الثلث مع هامش أبيض وزوايا تحديد
       const rightCenterX = colW * 2.5;
       const qrBoxSize = Math.min(colW - 22, bodyH - 22);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
@@ -1050,7 +1072,7 @@
               const sigUrl = String(data.fatherSignatureUrl || data.signatureUrl || data.signature || data.photoUrl || "").trim();
               if ((!rel || rel.includes("father") || rel.includes("أب") || rel.includes("اب")) && sigUrl) {
                 prev.fatherSignatureUrl = sigUrl;
-                prev.fatherSignatureLabel = "امضاء ولي امر الأب";
+                prev.fatherSignatureLabel = "إمضاء ولي الأمر الأب";
               }
             }
             continue;
@@ -1075,7 +1097,7 @@
             schoolName,
             teacherName: (isPrimaryStudents && acc.teacherName) ? acc.teacherName : (prev?.teacherName || acc.teacherName || ""),
             photoUrl: (isPrimaryStudents && acc.photoUrl) ? acc.photoUrl : (prev?.photoUrl || acc.photoUrl || ""),
-            fatherSignatureLabel: acc.fatherSignatureLabel || prev?.fatherSignatureLabel || "امضاء ولي امر الأب",
+            fatherSignatureLabel: acc.fatherSignatureLabel || prev?.fatherSignatureLabel || "إمضاء ولي الأمر الأب",
             fatherSignatureUrl: (isPrimaryStudents && acc.fatherSignatureUrl) ? acc.fatherSignatureUrl : (prev?.fatherSignatureUrl || acc.fatherSignatureUrl || ""),
             section: (isPrimaryStudents && acc.section) ? acc.section : (prev?.section || acc.section || ""),
             schoolNum,
@@ -1104,6 +1126,20 @@
       snapshotUnsubs = [];
       colSnapshots.clear();
       schoolDirectory.clear();
+      permissionAlertShown = false;
+    }
+
+    function handleSnapshotError(colName, err, required = false) {
+      if (err?.code === "permission-denied") {
+        if (required && !permissionAlertShown) {
+          permissionAlertShown = true;
+          showToast(`تعذر قراءة ${colName} بسبب قواعد الصلاحيات`);
+        }
+        return;
+      }
+      if (required) {
+        showToast(`خطأ في جلب ${colName}: ${err?.message || "غير معروف"}`);
+      }
     }
 
     function startSnapshotListeners(notify = false) {
@@ -1127,7 +1163,7 @@
               });
           });
           rebuildAccountsFromSnapshots();
-        }, () => {});
+        }, (err) => handleSnapshotError(colName, err, colName === "schools"));
         snapshotUnsubs.push(unsub);
       });
 
@@ -1144,7 +1180,7 @@
             firstLoadDone = true;
             showToast(`تم تحديث ${allAccounts.length} ملف تلميذ`);
           }
-        }, () => {});
+        }, (err) => handleSnapshotError(colName, err, colName === "students"));
         snapshotUnsubs.push(unsub);
       });
     }
