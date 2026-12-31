@@ -834,6 +834,10 @@
     }
 
     async function renderStudentCardToCanvas(acc, encryptedCipher, targetCanvas) {
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch (_) {}
+      }
+
       const theme = getGenderTheme(acc.gender);
       const qrCanvas = document.createElement("canvas");
       await renderStrictBWQrCanvas(encryptedCipher, qrCanvas);
@@ -1048,12 +1052,13 @@
       return cardCanvas;
     }
 
-    // تحويل Canvas إلى نسخة مضبوطة للطباعة CMYK (تقليل التشبع الزائد وإضافة علامة DeviceCMYK في ملف PDF)
     function createCmykPrintCanvas(sourceCanvas) {
       const c = document.createElement("canvas");
       c.width = sourceCanvas.width;
       c.height = sourceCanvas.height;
       const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(sourceCanvas, 0, 0);
 
       const img = ctx.getImageData(0, 0, c.width, c.height);
@@ -1072,18 +1077,10 @@
         d[i] = Math.round(255 * (1 - cyan) * (1 - key));
         d[i + 1] = Math.round(255 * (1 - magenta) * (1 - key));
         d[i + 2] = Math.round(255 * (1 - yellow) * (1 - key));
+        d[i + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
       return c;
-    }
-
-    async function embedCmykMetadataInPdfBlob(pdfBlob) {
-      const text = await pdfBlob.text();
-      const marker = "/Producer (";
-      const patched = text.includes("/ColorSpace /DeviceCMYK")
-        ? text
-        : text.replace(marker, "/ColorSpace /DeviceCMYK\n/Trapped /False\n" + marker);
-      return new Blob([patched], { type: "application/pdf" });
     }
 
     async function buildStudentCardPdfBlob(acc, encryptedCipher) {
@@ -1092,15 +1089,24 @@
 
       const rawCanvas = await renderStudentCardToCanvas(acc, encryptedCipher, null);
       const cmykCanvas = createCmykPrintCanvas(rawCanvas);
-      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM] });
+      const dataUrl = cmykCanvas.toDataURL("image/jpeg", 0.96);
+      if (!dataUrl || !dataUrl.startsWith("data:image/jpeg;base64,") || dataUrl.length < 200) {
+        throw new Error("فشل تجهيز صورة البطاقة للتصدير");
+      }
+
+      const pdf = new jsPDF({
+        orientation: "landscape",
+        unit: "mm",
+        format: [CARD_W_MM, CARD_H_MM],
+        compress: true
+      });
       pdf.setProperties({
         title: `بطاقة ${acc.name} (CMYK)`,
         subject: "Wadiaa Student Card - CMYK Print",
         creator: "Wadiaa CMYK Exporter"
       });
-      pdf.addImage(cmykCanvas.toDataURL("image/jpeg", 0.98), "JPEG", 0, 0, CARD_W_MM, CARD_H_MM);
-      const rawBlob = pdf.output("blob");
-      return await embedCmykMetadataInPdfBlob(rawBlob);
+      pdf.addImage(dataUrl, "JPEG", 0, 0, CARD_W_MM, CARD_H_MM, undefined, "FAST");
+      return pdf.output("blob");
     }
 
     function updateQrMetaInfo() {
@@ -1132,7 +1138,7 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
     async function viewSingleCardPdf(acc) {
@@ -1141,9 +1147,14 @@
         : await buildNumericEncryptedPayload(acc);
       const blob = await buildStudentCardPdfBlob(acc, cipher);
       const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener,noreferrer");
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      showToast(`تم فتح بطاقة ${acc.name} (PDF)`);
+      const win = window.open(url, "_blank", "noopener,noreferrer");
+      if (!win) {
+        triggerBlobDownload(blob, `${safeFileName(acc.name)}_CMYK.pdf`);
+        showToast("تم حظر النافذة المنبثقة؛ تم تحميل ملف PDF مباشرة");
+      } else {
+        showToast(`تم فتح بطاقة ${acc.name} (PDF)`);
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
     async function exportSingleCardPdf(acc) {
@@ -1450,10 +1461,14 @@
         if (!acc) return;
         els.allAccountsModal.classList.remove("open");
         await showQrForAccount(acc);
-        if (btn.dataset.action === "view-pdf") {
-          await viewSingleCardPdf(acc);
-        } else if (btn.dataset.action === "qr-pdf") {
-          await exportSingleCardPdf(acc);
+        try {
+          if (btn.dataset.action === "view-pdf") {
+            await viewSingleCardPdf(acc);
+          } else if (btn.dataset.action === "qr-pdf") {
+            await exportSingleCardPdf(acc);
+          }
+        } catch (err) {
+          showToast(`تعذر إنشاء PDF: ${err.message}`);
         }
         els.batchProgress.textContent = "";
         return;
@@ -1481,6 +1496,8 @@
       els.viewSinglePdfBtn.disabled = true;
       try {
         await viewSingleCardPdf(selectedAccount);
+      } catch (err) {
+        showToast(`تعذر فتح PDF: ${err.message}`);
       } finally {
         els.viewSinglePdfBtn.disabled = false;
       }
@@ -1491,6 +1508,8 @@
       els.downloadSinglePdfBtn.disabled = true;
       try {
         await exportSingleCardPdf(selectedAccount);
+      } catch (err) {
+        showToast(`تعذر تحميل PDF: ${err.message}`);
       } finally {
         els.batchProgress.textContent = "";
         els.downloadSinglePdfBtn.disabled = false;
@@ -1519,14 +1538,22 @@
       if (!detailsTargetAccount) return;
       els.accountDetailsModal.classList.remove("open");
       await showQrForAccount(detailsTargetAccount);
-      await viewSingleCardPdf(detailsTargetAccount);
+      try {
+        await viewSingleCardPdf(detailsTargetAccount);
+      } catch (err) {
+        showToast(`تعذر فتح PDF: ${err.message}`);
+      }
     });
 
     els.detailsGenerateQrBtn.addEventListener("click", async () => {
       if (!detailsTargetAccount) return;
       els.accountDetailsModal.classList.remove("open");
       await showQrForAccount(detailsTargetAccount);
-      await exportSingleCardPdf(detailsTargetAccount);
+      try {
+        await exportSingleCardPdf(detailsTargetAccount);
+      } catch (err) {
+        showToast(`تعذر تحميل PDF: ${err.message}`);
+      }
       els.batchProgress.textContent = "";
     });
 
