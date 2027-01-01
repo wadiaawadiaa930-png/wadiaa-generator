@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>وديعة — مولد QR المشفر للتلاميذ</title>
+  <title>مولد QR المشفر للتلاميذ</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -25,6 +25,10 @@
     * { box-sizing: border-box; font-family: 'Tajawal', 'Inter', system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); }
     .container { max-width: 1060px; margin: 0 auto; padding: 20px; }
+    .boot-error {
+      display: none; margin-bottom: 14px; padding: 12px 14px; border-radius: 12px;
+      background: #450a0a; border: 1px solid #ef4444; color: #fecaca; font-size: 13px; font-weight: 700;
+    }
     .header {
       display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
       background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px;
@@ -173,8 +177,10 @@
 </head>
 <body>
   <div class="container">
+    <div id="bootError" class="boot-error"></div>
+
     <div class="header">
-      <h1>وديعة — مولد QR المشفر للتلاميذ</h1>
+      <h1>مولد QR المشفر للتلاميذ</h1>
       <div class="top-right">
         <div class="total-pill">
           <span>التلاميذ</span>
@@ -282,9 +288,32 @@
   <div id="qr-source"></div>
   <div class="toast" id="toast"></div>
 
+  <script>
+    (function setupErrorGuards() {
+      const box = document.getElementById("bootError");
+      const show = (msg) => {
+        if (!box) return;
+        box.textContent = msg;
+        box.style.display = "block";
+      };
+      window.addEventListener("error", (e) => {
+        if (e?.message) show(`تنبيه برمجي: ${e.message}`);
+      });
+      window.addEventListener("unhandledrejection", (e) => {
+        const reason = e?.reason?.message || String(e?.reason || "");
+        if (reason) show(`تعذر إتمام عملية غير متزامنة: ${reason}`);
+      });
+      if (!window.crypto || !window.crypto.subtle) {
+        show("تنبيه: التشفير يتطلب فتح الصفحة عبر HTTPS أو localhost.");
+      }
+      if (typeof window.QRCode !== "function" || !window.jspdf?.jsPDF || typeof window.JSZip !== "function") {
+        show("تنبيه: تعذر تحميل إحدى مكتبات الرسم أو التصدير من الشبكة. تحقق من الاتصال أو إعدادات الحجب.");
+      }
+    })();
+  </script>
+
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-analytics.js";
     import {
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
       signOut, onAuthStateChanged, setPersistence, browserLocalPersistence
@@ -311,7 +340,6 @@
 
     const existingApp = getApps().find((a) => a.name === "wadiaa-qr-generator-app");
     const app = existingApp || initializeApp(firebaseConfig, "wadiaa-qr-generator-app");
-    try { getAnalytics(app); } catch (_) {}
     const auth = getAuth(app);
     const db = getFirestore(app);
     setPersistence(auth, browserLocalPersistence).catch(() => {});
@@ -511,6 +539,7 @@
     }
 
     async function deriveStableAesKey(email, schoolNum, pin1, studentNum, pin2) {
+      if (!window.crypto?.subtle) throw new Error("التشفير غير متاح في هذا السياق");
       const enc = new TextEncoder();
       const material = [
         AES_PASSPHRASE,
@@ -544,16 +573,8 @@
       const iv = await deriveDeterministicIv(`${email}|${school}|${pin1}|${stNum}|${pin2}|${stableId}`);
       const key = await deriveStableAesKey(email, school, pin1, stNum, pin2);
       const record = {
-        e: email,
-        s: school,
-        p: pin1,
-        n: stNum,
-        p2: pin2,
-        t: acc.name,
-        g: acc.section || "",
-        r: "student",
-        i: stableId,
-        c: acc.colName || "student"
+        e: email, s: school, p: pin1, n: stNum, p2: pin2,
+        t: acc.name, g: acc.section || "", r: "student", i: stableId, c: acc.colName || "student"
       };
       const plainBytes = new TextEncoder().encode(JSON.stringify(record));
       const cipherBuf = await crypto.subtle.encrypt(
@@ -571,6 +592,12 @@
 
     async function renderStrictBWQrCanvas(numericCipher, targetCanvas) {
       return new Promise((resolve) => {
+        if (typeof window.QRCode !== "function") {
+          const fallback = targetCanvas || document.createElement("canvas");
+          fallback.width = 900;
+          fallback.height = 900;
+          return resolve(fallback);
+        }
         const srcContainer = document.getElementById("qr-source");
         srcContainer.innerHTML = "";
         new QRCode(srcContainer, {
@@ -682,61 +709,21 @@
 
     function getGenderTheme(gender) {
       return gender === "female"
-        ? {
-            title: "بطاقة تلميذة",
-            topBar: "#be185d",
-            bottomBar: "#9d174d",
-            accent: "#f472b6",
-            softBg: "#fdf2f8",
-            softBorder: "#f9a8d4",
-            labelColor: "#831843",
-            bracket: "#be185d"
-          }
-        : {
-            title: "بطاقة تلميذ",
-            topBar: "#153670",
-            bottomBar: "#0f2957",
-            accent: "#60a5fa",
-            softBg: "#eff6ff",
-            softBorder: "#bfdbfe",
-            labelColor: "#1e3a8a",
-            bracket: "#153670"
-          };
+        ? { title: "بطاقة تلميذة", topBar: "#be185d", bottomBar: "#9d174d", accent: "#f472b6", softBg: "#fdf2f8", softBorder: "#f9a8d4", labelColor: "#831843", bracket: "#be185d" }
+        : { title: "بطاقة تلميذ", topBar: "#153670", bottomBar: "#0f2957", accent: "#60a5fa", softBg: "#eff6ff", softBorder: "#bfdbfe", labelColor: "#1e3a8a", bracket: "#153670" };
     }
 
     function drawQrCornerBrackets(ctx, x, y, size, color) {
       const arm = Math.round(size * 0.22);
       const pad = 10;
-      const bx = x - pad;
-      const by = y - pad;
-      const bs = size + pad * 2;
+      const bx = x - pad, by = y - pad, bs = size + pad * 2;
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 10;
-      ctx.lineCap = "square";
-
+      ctx.strokeStyle = color; ctx.lineWidth = 10; ctx.lineCap = "square";
       ctx.beginPath();
-      ctx.moveTo(bx + bs - arm, by);
-      ctx.lineTo(bx + bs, by);
-      ctx.lineTo(bx + bs, by + arm);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(bx + arm, by);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx, by + arm);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(bx + bs, by + bs - arm);
-      ctx.lineTo(bx + bs, by + bs);
-      ctx.lineTo(bx + bs - arm, by + bs);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(bx, by + bs - arm);
-      ctx.lineTo(bx, by + bs);
-      ctx.lineTo(bx + arm, by + bs);
+      ctx.moveTo(bx + bs - arm, by); ctx.lineTo(bx + bs, by); ctx.lineTo(bx + bs, by + arm);
+      ctx.moveTo(bx + arm, by); ctx.lineTo(bx, by); ctx.lineTo(bx, by + arm);
+      ctx.moveTo(bx + bs, by + bs - arm); ctx.lineTo(bx + bs, by + bs); ctx.lineTo(bx + bs - arm, by + bs);
+      ctx.moveTo(bx, by + bs - arm); ctx.lineTo(bx, by + bs); ctx.lineTo(bx + arm, by + bs);
       ctx.stroke();
       ctx.restore();
     }
@@ -750,209 +737,113 @@
       const qrCanvas = document.createElement("canvas");
       await renderStrictBWQrCanvas(encryptedCipher, qrCanvas);
 
-      const W = 1011;
-      const H = 638;
+      const W = 1011, H = 638;
       const cardCanvas = targetCanvas || document.createElement("canvas");
-      cardCanvas.width = W;
-      cardCanvas.height = H;
+      cardCanvas.width = W; cardCanvas.height = H;
       const ctx = cardCanvas.getContext("2d");
 
-      // بطاقة كاملة بدون حواف خارجية أو زوايا مقطوعة
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
 
       const topH = 128;
-      ctx.fillStyle = theme.topBar;
-      ctx.fillRect(0, 0, W, topH);
-      ctx.fillStyle = theme.accent;
-      ctx.fillRect(0, topH, W, 6);
+      ctx.fillStyle = theme.topBar; ctx.fillRect(0, 0, W, topH);
+      ctx.fillStyle = theme.accent; ctx.fillRect(0, topH, W, 6);
 
-      // شريط سفلي نظيف تماماً بدون أي أرقام أو نصوص
       const botH = 34;
-      ctx.fillStyle = theme.accent;
-      ctx.fillRect(0, H - botH - 6, W, 6);
-      ctx.fillStyle = theme.bottomBar;
-      ctx.fillRect(0, H - botH, W, botH);
+      ctx.fillStyle = theme.accent; ctx.fillRect(0, H - botH - 6, W, 6);
+      ctx.fillStyle = theme.bottomBar; ctx.fillRect(0, H - botH, W, botH);
 
       ctx.direction = "rtl";
 
-      const titleBoxW = 290;
-      const titleBoxH = 48;
-      const titleBoxX = (W - titleBoxW) / 2;
-      const titleBoxY = 14;
-      drawRoundRect(ctx, titleBoxX, titleBoxY, titleBoxW, titleBoxH, 12);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = theme.accent;
-      ctx.stroke();
+      const titleBoxW = 290, titleBoxH = 48;
+      drawRoundRect(ctx, (W - titleBoxW) / 2, 14, titleBoxW, titleBoxH, 12);
+      ctx.fillStyle = "#ffffff"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = theme.accent; ctx.stroke();
+      ctx.fillStyle = theme.topBar; ctx.textAlign = "center"; ctx.font = "800 30px 'Tajawal', sans-serif";
+      ctx.fillText(theme.title, W / 2, 48);
 
-      ctx.fillStyle = theme.topBar;
-      ctx.textAlign = "center";
-      ctx.font = "800 30px 'Tajawal', sans-serif";
-      ctx.fillText(theme.title, W / 2, titleBoxY + 34);
-
-      const schoolRowY = 72;
-      const schoolLabelW = 136;
-      const schoolLabelX = W - 28 - schoolLabelW;
+      const schoolRowY = 72, schoolLabelW = 136, schoolLabelX = W - 28 - schoolLabelW;
       drawRoundRect(ctx, schoolLabelX, schoolRowY, schoolLabelW, 44, 10);
-      ctx.fillStyle = theme.softBg;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = theme.softBorder;
-      ctx.stroke();
-
-      ctx.fillStyle = theme.labelColor;
-      ctx.textAlign = "center";
-      ctx.font = "800 24px 'Tajawal', sans-serif";
+      ctx.fillStyle = theme.softBg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = theme.softBorder; ctx.stroke();
+      ctx.fillStyle = theme.labelColor; ctx.textAlign = "center"; ctx.font = "800 24px 'Tajawal', sans-serif";
       ctx.fillText("المدرسة:", schoolLabelX + schoolLabelW / 2, schoolRowY + 31);
 
-      const schoolValX = 28;
-      const schoolValW = schoolLabelX - 10 - schoolValX;
+      const schoolValX = 28, schoolValW = schoolLabelX - 10 - schoolValX;
       drawRoundRect(ctx, schoolValX, schoolRowY, schoolValW, 44, 10);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = theme.softBorder;
-      ctx.stroke();
-
-      ctx.fillStyle = "#0f172a";
-      ctx.textAlign = "right";
-      ctx.font = "800 25px 'Tajawal', sans-serif";
+      ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = theme.softBorder; ctx.stroke();
+      ctx.fillStyle = "#0f172a"; ctx.textAlign = "right"; ctx.font = "800 25px 'Tajawal', sans-serif";
       ctx.fillText(acc.schoolName || (acc.schoolNum ? `مدرسة ${acc.schoolNum}` : "—"), schoolValX + schoolValW - 18, schoolRowY + 31);
 
       const bodyTop = topH + 6;
       const bodyH = H - botH - 6 - bodyTop;
-
-      const colLeftW = 276;
-      const colMidW = 300;
-      const colRightW = W - colLeftW - colMidW;
-
-      const rightStartX = colLeftW + colMidW;
-      const qrShiftLeft = 14;
-      const rightCenterX = rightStartX + colRightW / 2 - qrShiftLeft;
+      const colLeftW = 276, colMidW = 300, colRightW = W - colLeftW - colMidW;
+      const rightCenterX = colLeftW + colMidW + colRightW / 2 - 14;
       const qrBoxSize = Math.min(colRightW - 44, bodyH - 36);
       const qrBoxX = rightCenterX - qrBoxSize / 2;
       const alignTopY = bodyTop + Math.round((bodyH - qrBoxSize) / 2);
 
-      const leftCenterX = colLeftW / 2;
-      const photoW = 228;
-      const photoH = 236;
-      const photoX = leftCenterX - photoW / 2;
-      const photoY = alignTopY;
-
+      const photoW = 228, photoH = 236;
+      const photoX = colLeftW / 2 - photoW / 2, photoY = alignTopY;
       drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
-      ctx.fillStyle = theme.softBg;
-      ctx.fill();
+      ctx.fillStyle = theme.softBg; ctx.fill();
       const photoImg = await loadImageElement(acc.photoUrl);
-      if (photoImg) {
-        drawImageCover(ctx, photoImg, photoX, photoY, photoW, photoH);
-      } else {
-        ctx.fillStyle = "#64748b";
-        ctx.textAlign = "center";
-        ctx.font = "700 24px 'Tajawal', sans-serif";
-        ctx.fillText("لا توجد صورة", leftCenterX, photoY + photoH / 2 + 8);
+      if (photoImg) drawImageCover(ctx, photoImg, photoX, photoY, photoW, photoH);
+      else {
+        ctx.fillStyle = "#64748b"; ctx.textAlign = "center"; ctx.font = "700 24px 'Tajawal', sans-serif";
+        ctx.fillText("لا توجد صورة", colLeftW / 2, photoY + photoH / 2 + 8);
       }
       drawRoundRect(ctx, photoX, photoY, photoW, photoH, 14);
-      ctx.strokeStyle = theme.topBar;
-      ctx.lineWidth = 3;
-      ctx.stroke();
+      ctx.strokeStyle = theme.topBar; ctx.lineWidth = 3; ctx.stroke();
 
-      const midX = colLeftW + 6;
-      const midBoxW = colMidW - 26;
+      const midX = colLeftW + 6, midBoxW = colMidW - 26;
+      drawRoundRect(ctx, midX, alignTopY, midBoxW, 38, 9);
+      ctx.fillStyle = theme.softBg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = theme.softBorder; ctx.stroke();
+      ctx.fillStyle = theme.labelColor; ctx.textAlign = "right"; ctx.font = "800 23px 'Tajawal', sans-serif";
+      ctx.fillText("الاسم:", midX + midBoxW - 14, alignTopY + 27);
 
-      const firstLabelY = alignTopY;
-      drawRoundRect(ctx, midX, firstLabelY, midBoxW, 38, 9);
-      ctx.fillStyle = theme.softBg;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = theme.softBorder;
-      ctx.stroke();
-
-      ctx.fillStyle = theme.labelColor;
-      ctx.textAlign = "right";
-      ctx.font = "800 23px 'Tajawal', sans-serif";
-      ctx.fillText("الاسم:", midX + midBoxW - 14, firstLabelY + 27);
-
-      const firstValY = firstLabelY + 46;
+      const firstValY = alignTopY + 46;
       drawRoundRect(ctx, midX, firstValY, midBoxW, 66, 12);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = theme.topBar;
-      ctx.stroke();
-
-      ctx.fillStyle = "#0f172a";
-      ctx.textAlign = "right";
-      ctx.font = "800 32px 'Tajawal', sans-serif";
+      ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = theme.topBar; ctx.stroke();
+      ctx.fillStyle = "#0f172a"; ctx.textAlign = "right"; ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.firstName || acc.name, midX + midBoxW - 16, firstValY + 45);
 
       const lastLabelY = firstValY + 94;
       drawRoundRect(ctx, midX, lastLabelY, midBoxW, 38, 9);
-      ctx.fillStyle = theme.softBg;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = theme.softBorder;
-      ctx.stroke();
-
-      ctx.fillStyle = theme.labelColor;
-      ctx.textAlign = "right";
-      ctx.font = "800 23px 'Tajawal', sans-serif";
+      ctx.fillStyle = theme.softBg; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = theme.softBorder; ctx.stroke();
+      ctx.fillStyle = theme.labelColor; ctx.textAlign = "right"; ctx.font = "800 23px 'Tajawal', sans-serif";
       ctx.fillText("اللقب:", midX + midBoxW - 14, lastLabelY + 27);
 
       const lastValY = lastLabelY + 46;
       drawRoundRect(ctx, midX, lastValY, midBoxW, 66, 12);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = theme.topBar;
-      ctx.stroke();
-
-      ctx.fillStyle = "#0f172a";
-      ctx.textAlign = "right";
-      ctx.font = "800 32px 'Tajawal', sans-serif";
+      ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = theme.topBar; ctx.stroke();
+      ctx.fillStyle = "#0f172a"; ctx.textAlign = "right"; ctx.font = "800 32px 'Tajawal', sans-serif";
       ctx.fillText(acc.lastName || "—", midX + midBoxW - 16, lastValY + 45);
 
-      const qrBoxY = alignTopY;
       const quietPad = 10;
-
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(qrBoxX, alignTopY, qrBoxSize, qrBoxSize);
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(
-        qrCanvas,
-        qrBoxX + quietPad,
-        qrBoxY + quietPad,
-        qrBoxSize - quietPad * 2,
-        qrBoxSize - quietPad * 2
-      );
-      drawQrCornerBrackets(ctx, qrBoxX, qrBoxY, qrBoxSize, theme.bracket);
+      ctx.drawImage(qrCanvas, qrBoxX + quietPad, alignTopY + quietPad, qrBoxSize - quietPad * 2, qrBoxSize - quietPad * 2);
+      drawQrCornerBrackets(ctx, qrBoxX, alignTopY, qrBoxSize, theme.bracket);
 
       return cardCanvas;
     }
 
     function createCmykPrintCanvas(sourceCanvas) {
       const c = document.createElement("canvas");
-      c.width = sourceCanvas.width;
-      c.height = sourceCanvas.height;
+      c.width = sourceCanvas.width; c.height = sourceCanvas.height;
       const ctx = c.getContext("2d", { willReadFrequently: true });
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(sourceCanvas, 0, 0);
 
       const img = ctx.getImageData(0, 0, c.width, c.height);
       const d = img.data;
       for (let i = 0; i < d.length; i += 4) {
-        const r = d[i] / 255;
-        const g = d[i + 1] / 255;
-        const b = d[i + 2] / 255;
+        const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
         const k = Math.min(1 - r, 1 - g, 1 - b);
         const denom = 1 - k || 1;
         const cyan = ((1 - r - k) / denom) * 0.94;
         const magenta = ((1 - g - k) / denom) * 0.94;
         const yellow = ((1 - b - k) / denom) * 0.94;
         const key = Math.min(1, k * 1.03);
-
         d[i] = Math.round(255 * (1 - cyan) * (1 - key));
         d[i + 1] = Math.round(255 * (1 - magenta) * (1 - key));
         d[i + 2] = Math.round(255 * (1 - yellow) * (1 - key));
@@ -979,17 +870,8 @@
         throw new Error("فشل تجهيز صورة البطاقة بعد الرسم");
       }
 
-      const pdf = new jsPDF({
-        orientation: "landscape",
-        unit: "mm",
-        format: [CARD_W_MM, CARD_H_MM],
-        compress: true
-      });
-      pdf.setProperties({
-        title: `بطاقة ${acc.name}`,
-        subject: "Wadiaa Student Card - CMYK Print",
-        creator: "Wadiaa"
-      });
+      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W_MM, CARD_H_MM], compress: true });
+      pdf.setProperties({ title: `بطاقة ${acc.name}`, subject: "Student Card - CMYK Print", creator: "QR Generator" });
       pdf.addImage(dataUrl, "JPEG", 0, 0, CARD_W_MM, CARD_H_MM, undefined, "FAST");
       return pdf.output("blob");
     }
@@ -1005,31 +887,24 @@
     function triggerBlobDownload(blob, fileName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
     async function exportSingleCardPdf(acc) {
-      const cipher = (selectedAccount?.key === acc.key && currentCipher)
-        ? currentCipher
-        : await buildNumericEncryptedPayload(acc);
+      const cipher = (selectedAccount?.key === acc.key && currentCipher) ? currentCipher : await buildNumericEncryptedPayload(acc);
       const blob = await buildStudentCardPdfBlob(acc, cipher);
       triggerBlobDownload(blob, `${safeFileName(acc.name)}.pdf`);
       showToast(`تم تحميل بطاقة ${acc.name}`);
     }
 
     async function exportFolderAsPdfBatch(accountsList, folderNameLabel) {
-      const safeFolder = safeFileName(folderNameLabel || "Wadiaa_Cards");
-
+      const safeFolder = safeFileName(folderNameLabel || "Student_Cards");
       if (window.showDirectoryPicker) {
         try {
           const rootDir = await window.showDirectoryPicker({ mode: "readwrite" });
           const targetDir = await rootDir.getDirectoryHandle(safeFolder, { create: true });
-
           for (let i = 0; i < accountsList.length; i++) {
             const acc = accountsList[i];
             els.batchProgress.textContent = `جارٍ رسم وتصدير البطاقات: ${i + 1} / ${accountsList.length}`;
@@ -1037,8 +912,7 @@
             const blob = await buildStudentCardPdfBlob(acc, cipher);
             const fileHandle = await targetDir.getFileHandle(`${safeFileName(acc.name)}.pdf`, { create: true });
             const writable = await fileHandle.createWritable();
-            await writable.write(blob);
-            await writable.close();
+            await writable.write(blob); await writable.close();
           }
           showToast(`تم حفظ ${accountsList.length} بطاقة داخل مجلد ${safeFolder}`);
           return;
@@ -1047,9 +921,9 @@
         }
       }
 
+      if (typeof window.JSZip !== "function") throw new Error("مكتبة ZIP غير متوفرة");
       const zip = new window.JSZip();
       const folder = zip.folder(safeFolder);
-
       for (let i = 0; i < accountsList.length; i++) {
         const acc = accountsList[i];
         els.batchProgress.textContent = `جارٍ رسم وتصدير البطاقات: ${i + 1} / ${accountsList.length}`;
@@ -1057,7 +931,6 @@
         const blob = await buildStudentCardPdfBlob(acc, cipher);
         folder.file(`${safeFileName(acc.name)}.pdf`, blob);
       }
-
       const zipBlob = await zip.generateAsync({ type: "blob" });
       triggerBlobDownload(zipBlob, `${safeFolder}.zip`);
       showToast(`تم تحميل مجلد ${safeFolder}.zip`);
@@ -1074,8 +947,7 @@
         const isSignatureCol = colName === "parent_of_student";
 
         for (const [docId, data] of docsMap.entries()) {
-          if (!isStudentRecord(data)) continue;
-          if (isSignatureCol) continue;
+          if (!isStudentRecord(data) || isSignatureCol) continue;
           const uid = String(data.uid || data.userId || data.ownerId || docId);
           const acc = extractAccount(colName, docId, { ...data, uid });
           const prev = merged.get(uid);
@@ -1083,14 +955,10 @@
           const schoolNum = (isPrimaryStudents ? acc.schoolNum : "") || prev?.schoolNum || acc.schoolNum || "";
           const schoolName =
             resolveSchoolName({ schoolName: (isPrimaryStudents ? acc.schoolName : "") || prev?.schoolName || acc.schoolName }, schoolNum) ||
-            (isPrimaryStudents ? acc.schoolName : "") ||
-            prev?.schoolName ||
-            acc.schoolName ||
-            "";
+            (isPrimaryStudents ? acc.schoolName : "") || prev?.schoolName || acc.schoolName || "";
 
           merged.set(uid, {
-            ...prev,
-            ...acc,
+            ...prev, ...acc,
             colName: prev?.colName === "students" ? "students" : acc.colName,
             name: (isPrimaryStudents && acc.name) ? acc.name : (prev?.name && prev.name !== prev.uid ? prev.name : acc.name),
             firstName: (isPrimaryStudents && acc.firstName) ? acc.firstName : (prev?.firstName || acc.firstName),
@@ -1136,9 +1004,7 @@
         }
         return;
       }
-      if (required) {
-        showToast(`خطأ في جلب ${colName}: ${err?.message || "غير معروف"}`);
-      }
+      if (required) showToast(`خطأ في جلب ${colName}: ${err?.message || "غير معروف"}`);
     }
 
     function startSnapshotListeners(notify = false) {
@@ -1221,18 +1087,10 @@
         return;
       }
       els.smartExportBtn.style.display = "inline-block";
-
-      if (f.studentQ) {
-        els.smartExportBtn.textContent = `تحميل ملف التلميذ (${currentFiltered[0].name})`;
-      } else if (f.pinQ) {
-        const teacherLabel = currentFiltered[0]?.teacherName || `المعلم_PIN_${cleanDigits(f.pinQ)}`;
-        els.smartExportBtn.textContent = `تحميل مجلد المعلم (${teacherLabel})`;
-      } else if (f.schoolQ) {
-        const schoolLabel = currentFiltered[0]?.schoolName || `المدرسة_${cleanDigits(f.schoolQ)}`;
-        els.smartExportBtn.textContent = `تحميل مجلد المدرسة (${schoolLabel})`;
-      } else {
-        els.smartExportBtn.textContent = `تحميل البطاقات (${currentFiltered.length})`;
-      }
+      if (f.studentQ) els.smartExportBtn.textContent = `تحميل ملف التلميذ (${currentFiltered[0].name})`;
+      else if (f.pinQ) els.smartExportBtn.textContent = `تحميل مجلد المعلم (${currentFiltered[0]?.teacherName || `المعلم_PIN_${cleanDigits(f.pinQ)}`})`;
+      else if (f.schoolQ) els.smartExportBtn.textContent = `تحميل مجلد المدرسة (${currentFiltered[0]?.schoolName || `المدرسة_${cleanDigits(f.schoolQ)}`})`;
+      else els.smartExportBtn.textContent = `تحميل البطاقات (${currentFiltered.length})`;
     }
 
     function openAccountDetails(acc) {
@@ -1294,11 +1152,8 @@
         if (!acc) return;
         await showCardInApp(acc);
         if (btn.dataset.action === "download-pdf") {
-          try {
-            await exportSingleCardPdf(acc);
-          } catch (err) {
-            showToast(`تعذر تحميل البطاقة: ${err.message}`);
-          }
+          try { await exportSingleCardPdf(acc); }
+          catch (err) { showToast(`تعذر تحميل البطاقة: ${err.message}`); }
           els.batchProgress.textContent = "";
         }
         return;
@@ -1320,14 +1175,9 @@
     els.downloadSinglePdfBtn.addEventListener("click", async () => {
       if (!selectedAccount) return;
       els.downloadSinglePdfBtn.disabled = true;
-      try {
-        await exportSingleCardPdf(selectedAccount);
-      } catch (err) {
-        showToast(`تعذر تحميل البطاقة: ${err.message}`);
-      } finally {
-        els.batchProgress.textContent = "";
-        els.downloadSinglePdfBtn.disabled = false;
-      }
+      try { await exportSingleCardPdf(selectedAccount); }
+      catch (err) { showToast(`تعذر تحميل البطاقة: ${err.message}`); }
+      finally { els.batchProgress.textContent = ""; els.downloadSinglePdfBtn.disabled = false; }
     });
 
     els.closeQrBtn.addEventListener("click", () => els.qrPanel.classList.remove("visible"));
@@ -1341,11 +1191,9 @@
           await showCardInApp(currentFiltered[0]);
           await exportSingleCardPdf(currentFiltered[0]);
         } else if (f.pinQ) {
-          const teacherLabel = currentFiltered[0]?.teacherName || `المعلم_PIN_${cleanDigits(f.pinQ)}`;
-          await exportFolderAsPdfBatch(currentFiltered, teacherLabel);
+          await exportFolderAsPdfBatch(currentFiltered, currentFiltered[0]?.teacherName || `المعلم_PIN_${cleanDigits(f.pinQ)}`);
         } else if (f.schoolQ) {
-          const schoolLabel = currentFiltered[0]?.schoolName || `المدرسة_${cleanDigits(f.schoolQ)}`;
-          await exportFolderAsPdfBatch(currentFiltered, schoolLabel);
+          await exportFolderAsPdfBatch(currentFiltered, currentFiltered[0]?.schoolName || `المدرسة_${cleanDigits(f.schoolQ)}`);
         } else {
           await exportFolderAsPdfBatch(currentFiltered, "البطاقات");
         }
@@ -1367,11 +1215,8 @@
       if (!detailsTargetAccount) return;
       els.accountDetailsModal.classList.remove("open");
       await showCardInApp(detailsTargetAccount);
-      try {
-        await exportSingleCardPdf(detailsTargetAccount);
-      } catch (err) {
-        showToast(`تعذر التحميل: ${err.message}`);
-      }
+      try { await exportSingleCardPdf(detailsTargetAccount); }
+      catch (err) { showToast(`تعذر التحميل: ${err.message}`); }
       els.batchProgress.textContent = "";
     });
 
@@ -1392,11 +1237,8 @@
     });
 
     els.clearFiltersBtn.addEventListener("click", () => {
-      els.nameSearchInput.value = "";
-      els.schoolInput.value = "";
-      els.pinInput.value = "";
-      els.studentInput.value = "";
-      els.pin2Input.value = "";
+      els.nameSearchInput.value = ""; els.schoolInput.value = ""; els.pinInput.value = "";
+      els.studentInput.value = ""; els.pin2Input.value = "";
       renderAll();
     });
 
@@ -1406,14 +1248,9 @@
       const pass = els.passInput.value;
       if (!email || !pass) return showToast("أدخل البريد الإلكتروني وكلمة المرور");
       setAuthBusy(true);
-      try {
-        await signInWithEmailAndPassword(auth, email, pass);
-        showToast("تم تسجيل الدخول");
-      } catch (err) {
-        showToast(`فشل الدخول: ${friendlyAuthError(err)}`);
-      } finally {
-        setAuthBusy(false);
-      }
+      try { await signInWithEmailAndPassword(auth, email, pass); showToast("تم تسجيل الدخول"); }
+      catch (err) { showToast(`فشل الدخول: ${friendlyAuthError(err)}`); }
+      finally { setAuthBusy(false); }
     });
 
     els.signupBtn.addEventListener("click", async () => {
@@ -1421,14 +1258,9 @@
       const pass = els.passInput.value;
       if (!email || !pass) return showToast("أدخل البريد الإلكتروني وكلمة المرور");
       setAuthBusy(true);
-      try {
-        await createUserWithEmailAndPassword(auth, email, pass);
-        showToast("تم إنشاء الحساب وتسجيل الدخول");
-      } catch (err) {
-        showToast(`فشل إنشاء الحساب: ${friendlyAuthError(err)}`);
-      } finally {
-        setAuthBusy(false);
-      }
+      try { await createUserWithEmailAndPassword(auth, email, pass); showToast("تم إنشاء الحساب وتسجيل الدخول"); }
+      catch (err) { showToast(`فشل إنشاء الحساب: ${friendlyAuthError(err)}`); }
+      finally { setAuthBusy(false); }
     });
 
     els.logoutBtn.addEventListener("click", async () => {
